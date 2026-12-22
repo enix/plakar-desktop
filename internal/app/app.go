@@ -5,13 +5,16 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/enix/plakar-desktop/internal/autostart"
+	"github.com/enix/plakar-desktop/internal/conditions"
 	"github.com/enix/plakar-desktop/internal/config"
 	"github.com/enix/plakar-desktop/internal/ipc"
 	"github.com/enix/plakar-desktop/internal/notify"
@@ -55,6 +58,7 @@ type App struct {
 	sched    *scheduler.Scheduler
 	notifier *notify.Notifier
 	ui       *uimanager.Manager
+	computer conditions.Checker
 	ipc      *ipc.Server
 	web      *webui.Server
 
@@ -102,6 +106,7 @@ func New(opts Options) (*App, error) {
 	client := clientFor(cfg)
 	a.runner = runner.New(client, st, a, opts.Log)
 	a.sched = scheduler.New(st, a.runner, opts.Log)
+	a.sched.Hold = a.hold
 	a.ui = uimanager.New(client, opts.Log)
 	a.web = webui.New(a, opts.Log)
 	a.applyConfig(cfg)
@@ -330,7 +335,29 @@ func (a *App) Summary() status.Summary {
 		})
 		jobs = append(jobs, js)
 	}
-	return status.Aggregate(jobs, now.Before(a.state.PausedUntil()), now)
+	return status.Aggregate(jobs, now.Before(a.state.PausedUntil()), a.hold(), now)
+}
+
+// hold returns why scheduled runs must wait, or "".
+func (a *App) hold() string {
+	a.mu.Lock()
+	c := a.cfg.Conditions
+	a.mu.Unlock()
+	if !c.DisableOnBattery && !c.OnMetered() {
+		return ""
+	}
+	return holdReason(c, a.computer.Get())
+}
+
+func holdReason(c config.Conditions, s conditions.State) string {
+	var reasons []string
+	if c.DisableOnBattery && s.OnBattery {
+		reasons = append(reasons, "on battery")
+	}
+	if c.OnMetered() && s.Metered {
+		reasons = append(reasons, "metered connection")
+	}
+	return strings.Join(reasons, ", ")
 }
 
 // HasJob implements ipc.Handler.
@@ -542,16 +569,6 @@ func (a *App) LaunchUI(target string) {
 	}()
 }
 
-// OpenLastLog opens the log file of the most recent run.
-func (a *App) OpenLastLog() {
-	runs := a.state.Recent(1)
-	if len(runs) == 0 {
-		a.notifier.Send(notify.Notification{Summary: "No run yet", Body: "No backup has been run by plakar-desktop yet.", Urgency: notify.UrgencyLow})
-		return
-	}
-	a.openPath(runs[0].LogFile)
-}
-
 // Reload re-reads the configuration; on error the current one is kept.
 func (a *App) Reload() {
 	if err := a.ReloadConfig(); err != nil {
@@ -655,6 +672,64 @@ func (a *App) ConfigureURL() (string, error) { return a.web.URL("/") }
 
 // Configure opens the configuration UI in the browser.
 func (a *App) Configure() { a.openWeb("/") }
+
+// OpenLastRun opens the log of the last run of a job, or of the run that the first line of
+// the tray menu is about ("").
+func (a *App) OpenLastRun(job string) {
+	sum, running := a.Summary(), a.runner.Running()
+	if job == "" {
+		a.openWeb(lastRunPage(sum, running))
+		return
+	}
+	a.openWeb(jobRunPage(job, sum, running))
+}
+
+func logPage(r *state.Run) string { return "/runs/log?" + url.Values{"id": {r.ID}}.Encode() }
+
+// jobRunPage returns the page of the run in progress of a job, else of its last backup,
+// whatever its outcome, else its history.
+func jobRunPage(job string, sum status.Summary, running []state.Run) string {
+	for i := range running { // at most one per job: they share a store, hence a queue
+		if running[i].Job == job {
+			return logPage(&running[i])
+		}
+	}
+	for _, j := range sum.Jobs {
+		if j.Name == job && j.LastRun != nil {
+			return logPage(j.LastRun)
+		}
+	}
+	return "/runs?" + url.Values{"job": {job}}.Encode()
+}
+
+// lastRunPage returns the page of the run in progress, else of the last failure if the
+// status is a failure, else of the last successful backup.
+func lastRunPage(sum status.Summary, running []state.Run) string {
+	var run *state.Run
+	latest := func(r *state.Run) {
+		if r != nil && (run == nil || r.Start.After(run.Start)) {
+			run = r
+		}
+	}
+	for i := range running {
+		latest(&running[i])
+	}
+	if run == nil && sum.Level == status.Failure {
+		for _, j := range sum.Jobs {
+			if j.Level == status.Failure && !j.Disabled {
+				latest(j.LastRun)
+			}
+		}
+	}
+	if run == nil && sum.Latest != nil {
+		// Its history if the backup was made outside of the application.
+		return jobRunPage(sum.Latest.Name, sum, nil)
+	}
+	if run == nil {
+		return "/runs"
+	}
+	return logPage(run)
+}
 
 // NewJob opens the form that creates a job.
 func (a *App) NewJob() { a.openWeb("/jobs/new") }

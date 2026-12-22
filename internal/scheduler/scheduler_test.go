@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"testing"
@@ -250,5 +251,27 @@ func TestChangedScheduleCountsFromNow(t *testing.T) {
 	run(s, t0.Add(5*time.Hour), t0.Add(5*time.Hour+10*time.Minute))
 	if len(fr.tasks) != 0 {
 		t.Fatalf("job added again ran immediately: %+v", fr.tasks)
+	}
+}
+
+func TestHold(t *testing.T) {
+	for _, catchUp := range []bool{true, false} {
+		s, fr, _, _ := newSched(t, hourly+fmt.Sprintf("    catch_up: %v\n", catchUp))
+		reason, checks := "on battery", 0
+		s.Hold = func() string { checks++; return reason }
+		s.Start(t0)
+		run(s, t0, t0.Add(20*time.Minute))
+		if checks != 0 {
+			t.Errorf("conditions checked %d times although nothing is due", checks)
+		}
+		run(s, t0.Add(20*time.Minute), t0.Add(70*time.Minute)) // 11:40
+		if len(fr.tasks) != 0 {
+			t.Fatalf("ran while on hold: %+v", fr.tasks)
+		}
+		reason = ""
+		run(s, t0.Add(70*time.Minute), t0.Add(80*time.Minute)) // 11:50
+		if catchUp && (len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerCatchUp) || !catchUp && len(fr.tasks) != 0 {
+			t.Errorf("catch_up=%v: %+v", catchUp, fr.tasks)
+		}
 	}
 }

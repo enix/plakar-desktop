@@ -7,6 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/enix/plakar-desktop/internal/conditions"
+	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/state"
+	"github.com/enix/plakar-desktop/internal/status"
 )
 
 func newTestApp(t *testing.T, storesYML, configYML string) *App {
@@ -64,5 +70,62 @@ func TestDatastoresImplicitDefault(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(os.Getenv("HOME"), ".plakar"), 0o700)
 	if got := titles(a); got != "=Default store" {
 		t.Errorf("expected implicit default store, got %s", got)
+	}
+}
+
+func TestHoldReason(t *testing.T) {
+	yes, no := true, false
+	both := conditions.State{OnBattery: true, Metered: true}
+	for want, c := range map[string]struct {
+		conditions config.Conditions
+		state      conditions.State
+	}{
+		"metered connection":             {config.Conditions{}, both}, // defaults
+		"on battery":                     {config.Conditions{DisableOnBattery: true, DisableOnMetered: &no}, both},
+		"on battery, metered connection": {config.Conditions{DisableOnBattery: true, DisableOnMetered: &yes}, both},
+		"":                               {config.Conditions{DisableOnBattery: true}, conditions.State{}},
+	} {
+		if got := holdReason(c.conditions, c.state); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestLastRunPage(t *testing.T) {
+	now := time.Now()
+	run := func(id string, ago time.Duration) *state.Run { return &state.Run{ID: id, Start: now.Add(-ago)} }
+	good := status.Job{Name: "good", Level: status.OK, LastRun: run("good", time.Hour), LastSuccess: now.Add(-time.Hour)}
+	bad := status.Job{Name: "bad", Level: status.Failure, LastRun: run("bad", 3*time.Hour)}
+	worse := status.Job{Name: "worse", Level: status.Failure, LastRun: run("worse", 2*time.Hour)}
+	off := status.Job{Name: "off", Level: status.Failure, LastRun: run("off", time.Minute), Disabled: true}
+	cli := status.Job{Name: "my job", Level: status.OK, LastSuccess: now}
+	for _, c := range []struct {
+		want    string
+		jobs    []status.Job
+		running []state.Run
+	}{
+		{"/runs", nil, nil},
+		{"/runs", []status.Job{{Name: "new"}}, nil},
+		{"/runs/log?id=good", []status.Job{good, off}, nil},
+		{"/runs/log?id=worse", []status.Job{good, bad, worse}, nil},
+		{"/runs/log?id=live", []status.Job{good, bad}, []state.Run{*run("older", 2*time.Minute), *run("live", time.Minute)}},
+		{"/runs?job=my+job", []status.Job{good, cli}, nil},
+	} {
+		if got := lastRunPage(status.Aggregate(c.jobs, false, "", now), c.running); got != c.want {
+			t.Errorf("got %s, want %s", got, c.want)
+		}
+	}
+}
+
+func TestJobRunPage(t *testing.T) {
+	sum := status.Aggregate([]status.Job{
+		{Name: "home", Level: status.Failure, LastRun: &state.Run{ID: "failed", Job: "home"}},
+		{Name: "my job"},
+	}, false, "", time.Now())
+	running := []state.Run{{ID: "live", Job: "other"}}
+	for job, want := range map[string]string{"home": "/runs/log?id=failed", "my job": "/runs?job=my+job", "other": "/runs/log?id=live"} {
+		if got := jobRunPage(job, sum, running); got != want {
+			t.Errorf("%s: got %s, want %s", job, got, want)
+		}
 	}
 }

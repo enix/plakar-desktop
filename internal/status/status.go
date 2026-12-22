@@ -91,15 +91,16 @@ type Summary struct {
 	Level   Level     `json:"level"`
 	Running bool      `json:"running"`
 	Paused  bool      `json:"paused"`
+	Hold    string    `json:"hold,omitempty"` // why scheduled runs wait, e.g. "on battery"
 	Jobs    []Job     `json:"jobs"`
 	Latest  *Job      `json:"-"` // job with the most recent successful backup
 	At      time.Time `json:"at"`
 }
 
 // Aggregate combines job statuses: the most severe level of enabled jobs wins, and a
-// pause replaces ok/unknown.
-func Aggregate(jobs []Job, paused bool, now time.Time) Summary {
-	s := Summary{Jobs: jobs, Paused: paused, At: now}
+// pause, or runs on hold for the given reason, replace ok/unknown.
+func Aggregate(jobs []Job, paused bool, hold string, now time.Time) Summary {
+	s := Summary{Jobs: jobs, Paused: paused, Hold: hold, At: now}
 	for i := range jobs {
 		j := &jobs[i]
 		if !j.Disabled && j.Level > s.Level {
@@ -112,7 +113,7 @@ func Aggregate(jobs []Job, paused bool, now time.Time) Summary {
 			s.Latest = j
 		}
 	}
-	if paused && s.Level < Paused {
+	if (paused || hold != "" && len(jobs) > 0) && s.Level < Paused {
 		s.Level = Paused
 	}
 	return s

@@ -18,6 +18,11 @@ func TestPreferences(t *testing.T) {
 	}
 
 	v := submitted(page)
+	if v.Has("disable_on_battery") || !v.Has("disable_on_metered") {
+		t.Error("wrong default conditions")
+	}
+	v.Set("disable_on_battery", "1")
+	v.Del("disable_on_metered")
 	v.Set("on_success", "1")
 	v.Del("on_failure")
 	v.Set("stale_after", "36")
@@ -31,6 +36,9 @@ func TestPreferences(t *testing.T) {
 	cfg, err := config.Load(f.path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c := cfg.Conditions; !c.DisableOnBattery || c.OnMetered() {
+		t.Errorf("conditions: %+v", c)
 	}
 	n := cfg.Notifications
 	if !n.OnSuccess || n.NotifyOnFailure() || n.StaleAfter != 36*time.Hour || cfg.UI.IdleTimeoutOrDefault() != 0 ||

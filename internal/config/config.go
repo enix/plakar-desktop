@@ -36,6 +36,7 @@ type Config struct {
 // Settings are the preferences of the application, i.e. everything but the jobs.
 type Settings struct {
 	Plakar        Plakar        `yaml:"plakar"`
+	Conditions    Conditions    `yaml:"conditions"`
 	Notifications Notifications `yaml:"notifications"`
 	UI            UI            `yaml:"ui"`
 	Logs          Logs          `yaml:"logs"`
@@ -73,6 +74,15 @@ func (s *Settings) validate() error {
 	}
 	return nil
 }
+
+// Conditions holds when scheduled runs are put on hold.
+type Conditions struct {
+	DisableOnBattery bool  `yaml:"disable_on_battery"`
+	DisableOnMetered *bool `yaml:"disable_on_metered"`
+}
+
+// OnMetered reports whether metered connections put scheduled runs on hold (default true).
+func (c Conditions) OnMetered() bool { return c.DisableOnMetered == nil || *c.DisableOnMetered }
 
 // Logs holds how long the logs of runs are kept.
 type Logs struct {
@@ -376,6 +386,10 @@ version: 1
 plakar:
   binary: plakar          # path or name in PATH
   extra_args: []          # global options passed to every plakar command
+
+conditions:               # scheduled runs are put on hold, "Back up now" always works
+  disable_on_battery: false
+  disable_on_metered: true # metered connections, e.g. through a phone
 
 notifications:
   on_success: false

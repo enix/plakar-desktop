@@ -51,6 +51,7 @@ func (f durationForm) duration(minimum int) (time.Duration, error) {
 // preferencesForm is the content of the preferences page.
 type preferencesForm struct {
 	OnSuccess, OnFailure                 bool
+	NotOnBattery, NotOnMetered           bool
 	StaleAfter, IdleTimeout              durationForm
 	KeepSuccessful, ErrorsDays, ErrorsMB string
 	Binary, ExtraArgs                    string
@@ -66,6 +67,8 @@ func newPreferencesForm(s config.Settings) preferencesForm {
 		binary = "plakar"
 	}
 	return preferencesForm{
+		NotOnBattery:   s.Conditions.DisableOnBattery,
+		NotOnMetered:   s.Conditions.OnMetered(),
 		OnSuccess:      s.Notifications.OnSuccess,
 		OnFailure:      s.Notifications.NotifyOnFailure(),
 		StaleAfter:     newDurationForm(stale),
@@ -81,6 +84,8 @@ func newPreferencesForm(s config.Settings) preferencesForm {
 func readPreferencesForm(v url.Values) preferencesForm {
 	get := func(k string) string { return strings.TrimSpace(v.Get(k)) }
 	return preferencesForm{
+		NotOnBattery:   v.Get("disable_on_battery") != "",
+		NotOnMetered:   v.Get("disable_on_metered") != "",
 		OnSuccess:      v.Get("on_success") != "",
 		OnFailure:      v.Get("on_failure") != "",
 		StaleAfter:     durationForm{get("stale_after"), get("stale_after.unit")},
@@ -98,6 +103,10 @@ func readPreferencesForm(v url.Values) preferencesForm {
 func (f preferencesForm) apply(s config.Settings) (config.Settings, fieldErrors) {
 	errs := fieldErrors{}
 	was := newPreferencesForm(s)
+	s.Conditions.DisableOnBattery = f.NotOnBattery
+	if f.NotOnMetered != was.NotOnMetered {
+		s.Conditions.DisableOnMetered = &f.NotOnMetered
+	}
 	s.Notifications.OnSuccess = f.OnSuccess
 	if f.OnFailure != was.OnFailure {
 		s.Notifications.OnFailure = &f.OnFailure

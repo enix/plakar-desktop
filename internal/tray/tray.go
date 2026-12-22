@@ -21,7 +21,7 @@ type Controller interface {
 	Resume()
 	Datastores() []Datastore
 	LaunchUI(target string)
-	OpenLastLog()
+	OpenLastRun(job string) // "" means the run the header is about
 	Configure()
 	NewJob()
 	Reload()
@@ -80,8 +80,8 @@ func (t *Tray) Build() {
 
 	sum := t.ctl.Summary()
 
-	t.header = systray.AddMenuItem("", "")
-	t.header.Disable()
+	t.header = systray.AddMenuItem("", "Open the log of this backup")
+	t.on(t.header, func() { t.ctl.OpenLastRun("") })
 	systray.AddSeparator()
 
 	backup := systray.AddMenuItem("Back up now", "Start a backup immediately")
@@ -104,6 +104,19 @@ func (t *Tray) Build() {
 
 	systray.AddSeparator()
 
+	jobs := systray.AddMenuItem("Jobs", "Status of each job")
+	t.jobRows = map[string]*systray.MenuItem{}
+	if len(sum.Jobs) == 0 {
+		jobs.SetTitle("Jobs (none configured)")
+		jobs.Disable()
+	}
+	for _, j := range sum.Jobs {
+		name := j.Name
+		row := jobs.AddSubMenuItem(j.DisplayName(), "Open the log of the last run")
+		t.on(row, func() { t.ctl.OpenLastRun(name) })
+		t.jobRows[j.Name] = row
+	}
+
 	stores := systray.AddMenuItem("Datastores", "Open a store in Plakar UI to browse and restore snapshots")
 	datastores := t.ctl.Datastores()
 	if len(datastores) == 0 {
@@ -116,18 +129,6 @@ func (t *Tray) Build() {
 	}
 	systray.AddSeparator()
 
-	jobs := systray.AddMenuItem("Jobs", "Status of each job")
-	t.jobRows = map[string]*systray.MenuItem{}
-	if len(sum.Jobs) == 0 {
-		jobs.SetTitle("Jobs (none configured)")
-		jobs.Disable()
-	}
-	for _, j := range sum.Jobs {
-		row := jobs.AddSubMenuItem(j.DisplayName(), "")
-		row.Disable()
-		t.jobRows[j.Name] = row
-	}
-	t.on(systray.AddMenuItem("Last log", "Open the log of the last run"), t.ctl.OpenLastLog)
 	t.on(systray.AddMenuItem("New job…", "Create a backup job in the browser"), t.ctl.NewJob)
 	t.on(systray.AddMenuItem("Configure…", "Manage backup jobs in the browser"), t.ctl.Configure)
 	t.on(systray.AddMenuItem("Reload configuration", ""), t.ctl.Reload)
@@ -168,6 +169,11 @@ func (t *Tray) refreshLocked(sum status.Summary) {
 	systray.SetIcon(Icon(sum.Level, sum.Running))
 	head := HeaderText(sum)
 	t.header.SetTitle(head)
+	if len(sum.Jobs) == 0 {
+		t.header.Disable()
+	} else {
+		t.header.Enable()
+	}
 	systray.SetTooltip("plakar-desktop — " + head)
 
 	if sum.Paused {
@@ -198,8 +204,12 @@ func HeaderText(sum status.Summary) string {
 		prefix = "Last backup failed — "
 	case status.Stale:
 		prefix = "Backups overdue — "
-	case status.Paused:
-		prefix = "Paused — "
+	}
+	if sum.Paused {
+		prefix = "Paused — " + prefix
+	}
+	if sum.Hold != "" && !sum.Paused {
+		prefix = "On hold (" + sum.Hold + ") — " + prefix
 	}
 	if sum.Latest == nil {
 		return prefix + "No successful backup yet"

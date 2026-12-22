@@ -36,10 +36,14 @@ type Scheduler struct {
 	// anything runs.
 	Tick  time.Duration
 	Grace time.Duration
+	// Hold, if set, returns why scheduled runs must wait ("" if they can run). What is due
+	// meanwhile is handled as after a pause.
+	Hold func() string
 
 	mu         sync.Mutex
 	jobs       []config.Job
 	lastTick   time.Time
+	held       string // last reason logged; used by Poll only
 	graceUntil time.Time
 }
 
@@ -113,17 +117,31 @@ func (s *Scheduler) Poll(now time.Time) {
 	s.mu.Unlock()
 
 	paused := now.Before(s.state.PausedUntil())
+	// Only checked, and logged, when something is due.
+	hold := sync.OnceValue(func() bool {
+		reason := ""
+		if s.Hold != nil {
+			reason = s.Hold()
+		}
+		if reason != s.held {
+			if reason != "" {
+				s.log.Info("scheduled runs on hold", "reason", reason)
+			}
+			s.held = reason
+		}
+		return reason != ""
+	})
 	for _, j := range jobs {
-		s.evaluate(j, state.KindBackup, j.BackupSchedule, now, graceUntil, paused)
+		s.evaluate(j, state.KindBackup, j.BackupSchedule, now, graceUntil, paused, hold)
 		if j.Retention != nil {
-			s.evaluate(j, state.KindRetention, j.RetentionSchedule, now, graceUntil, paused)
+			s.evaluate(j, state.KindRetention, j.RetentionSchedule, now, graceUntil, paused, hold)
 		}
 	}
 }
 
 func markName(job string, kind state.Kind) string { return job + "/" + string(kind) }
 
-func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule, now, graceUntil time.Time, paused bool) {
+func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule, now, graceUntil time.Time, paused bool, hold func() bool) {
 	if sched == nil {
 		return
 	}
@@ -143,7 +161,7 @@ func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule,
 		}
 		return
 	}
-	if now.Before(next) || paused || now.Before(graceUntil) {
+	if now.Before(next) || paused || now.Before(graceUntil) || hold() {
 		return
 	}
 	trigger := state.TriggerSchedule

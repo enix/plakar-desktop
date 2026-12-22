@@ -328,6 +328,7 @@ type listPage struct {
 	LoadError  string // the file on disk is invalid
 	Changed    bool   // the file on disk is not the one in use
 	Paused     bool
+	Hold       string
 	Jobs       []jobRow
 	Datastores []tray.Datastore
 }
@@ -360,7 +361,7 @@ func (s *Server) renderList(w http.ResponseWriter, r *http.Request, code int, fa
 		p.Error, p.Notice = failure.Error(), ""
 	}
 	sum := s.backend.Summary()
-	p.Paused = sum.Paused
+	p.Paused, p.Hold = sum.Paused, sum.Hold
 	loaded, loadErr := s.backend.ConfigState()
 	snap, err := s.backend.ReadConfig()
 	switch {

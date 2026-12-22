@@ -42,7 +42,7 @@ The prototype validates the concept and the architecture; the application's own 
 - Installing / updating plakar and its plugins.
 - Secret management in the OS keyring (whatever the plakar configuration provides is used).
 - Native restore (done through `plakar ui`).
-- Advanced run conditions (AC power, metered network), macOS/Windows support, packaging.
+- macOS/Windows support, packaging.
 
 ## 4. Architecture
 
@@ -92,6 +92,10 @@ version: 1
 plakar:
   binary: plakar            # path or name in PATH
   extra_args: []            # global options passed to every command (e.g. ["-concurrency", "4"])
+
+conditions:                 # put scheduled runs on hold (§7)
+  disable_on_battery: false
+  disable_on_metered: true
 
 notifications:
   on_success: false
@@ -177,6 +181,10 @@ Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls
 - The scheduler polls every 30 s instead of arming timers. For each job operation (backup, retention) it persists a "mark": the time the operation was last scheduled. The operation is due when the next cron occurrence after the mark is in the past. A new job starts counting from the moment the scheduler first sees it (it does not run immediately). A disabled job (`enabled: false`) is not scheduled, and occurrences missed while it was disabled are not caught up when it is enabled again.
 - **Catch-up**: an occurrence is considered missed when it is more than two ticks late (the machine was off or asleep, the app was not running, or the scheduler was paused). If `catch_up: true` the job is run once (not once per missed occurrence), otherwise it is skipped until the next occurrence.
 - **Grace delay**: nothing runs during the 2 minutes following startup or resume from sleep. Resume is detected from a wall-clock gap between two ticks (the monotonic clock stops during suspend), which needs no D-Bus integration.
+- **Conditions**: `conditions.disable_on_battery` (default `false`) and `conditions.disable_on_metered` (default `true`) put scheduled backups and retention on hold, for all stores since the app knows nothing about backends. What is due meanwhile is handled as after a pause: caught up once if `catch_up` is set, skipped otherwise. They are checked when a run is due, never interrupt a run in progress, and do not apply to "Back up now". The reason is shown in the tray, the UI and `status`.
+  - On battery: `/sys/class/power_supply` shows a battery of the computer discharging and no charger online.
+  - Metered: the `Metered` property of NetworkManager is "yes" or "guess-yes" (e.g. a connection shared by a phone).
+  - When the information is not available, runs are not put on hold.
 - "Pause" menu: 1 h / until tomorrow / indefinitely; jobs skipped during the pause are caught up on resume if `catch_up` is set.
 - "Back up now" runs all enabled jobs, or a chosen job (even disabled), immediately.
 
@@ -201,24 +209,23 @@ Directory: `~/.local/state/plakar-desktop/`
 | `warning` | last run OK but with path errors |
 | `ok` | last run OK |
 | `unknown` | never run |
-| `paused` | scheduler paused |
+| `paused` | scheduler paused, or scheduled runs on hold (§7) |
 
 The tray icon reflects the most severe state (order: failure > stale > warning > running > paused > ok > unknown); a running backup takes precedence in the icon. Disabled jobs are ignored, and never reported as overdue.
 
-The icon is the official plakar logo (black disc, white mascot), unchanged, with a status badge in the bottom-right corner: green ✓ (ok), blue circular arrows (running), amber ! (warning), orange clock (stale), red ✕ (failure), grey pause bars (paused), light grey dots (unknown). A transparent ring is cut around the badge so it reads on any panel color, and a faint light outline keeps the black disc visible on dark panels. Icons are rendered at runtime (64 px) from the logo SVG (`internal/tray/assets/plakar-logo.svg`) with a pure-Go rasterizer; at 16–22 px the badge color carries the status, its symbol is only readable at larger sizes. `make icon-preview` writes a contact sheet of all icons.
+The icon is the official plakar logo (black disc, white mascot), unchanged, with a status badge in the bottom-right corner: green ✓ (ok), blue circular arrows (running), amber ! (warning), orange clock (stale), red ✕ (failure), grey pause bars (paused or on hold), light grey dots (unknown). A transparent ring is cut around the badge so it reads on any panel color, and a faint light outline keeps the black disc visible on dark panels. Icons are rendered at runtime (64 px) from the logo SVG (`internal/tray/assets/plakar-logo.svg`) with a pure-Go rasterizer; at 16–22 px the badge color carries the status, its symbol is only readable at larger sizes. `make icon-preview` writes a contact sheet of all icons.
 
 ### Tray menu
 
 ```
-● Last backup: 2 h ago (home → @mys3)
+● Last backup: 2 h ago (home → @mys3)   (opens the log of this run, see phase 1)
 ─────────────
 Back up now                   ▸ All / home / …
 Pause                         ▸ 1 h / Until tomorrow / Resume
 ─────────────
+Jobs                          ▸ home: OK 2 h ago — next 14:00   (opens the log of its last run)
 Datastores                    ▸ @mys3 (default) — jobs: home / @nas …
 ─────────────
-Jobs                          ▸ home: OK 2 h ago — next 14:00
-Last log                      (opens the file in the default editor)
 New job…                      (opens the job editor, see phase 1)
 Configure…                    (opens the job configuration UI, see phase 1)
 Reload configuration
@@ -236,7 +243,7 @@ Quit
 
 ## 10. `plakar ui` integration
 
-- `plakar ui` is not backend-specific, but it serves a single store per process (no store switcher in the UI). The tray therefore has a "Datastores" submenu, in its own section below the backup actions, listing every store: the stores of the plakar configuration (the `default` one is marked), stores referenced by jobs but missing from it, and — when no named default exists — plakar's implicit default store (`PLAKAR_REPOSITORY` or `~/.plakar`) as "Default store" (started without `at`). Each entry shows the jobs using the store.
+- `plakar ui` is not backend-specific, but it serves a single store per process (no store switcher in the UI). The tray therefore has a "Datastores" submenu, below the "Jobs" one, listing every store: the stores of the plakar configuration (the `default` one is marked), stores referenced by jobs but missing from it, and — when no named default exists — plakar's implicit default store (`PLAKAR_REPOSITORY` or `~/.plakar`) as "Default store" (started without `at`). Each entry shows the jobs using the store.
 - Clicking a store starts (or reuses) a `plakar at @store ui -no-spawn -addr 127.0.0.1:<free port>` process. Errors (e.g. the store cannot be opened) are shown as notifications.
 - The list is built when the menu is built: stores added with `plakar store add` appear after "Reload configuration".
 - The full URL including `plakar_token` is read from the process output and opened with `xdg-open`.

@@ -14,6 +14,7 @@
 </form>
 {{end}}
 {{if .Paused}}<p class="banner">Scheduled backups are paused. Resume them from the tray menu.</p>{{end}}
+{{with .Hold}}<p class="banner">Scheduled runs are on hold: {{.}}. “Back up now” still works.</p>{{end}}
 
 <div class="title"><h1>Backup jobs</h1>{{if .Datastores}}<a class="button primary" href="/jobs/new">New job</a>{{end}}</div>
 {{range .Jobs}}

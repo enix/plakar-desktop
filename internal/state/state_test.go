@@ -48,7 +48,7 @@ func TestRecordAndReload(t *testing.T) {
 	if !s2.Mark("home/backup").Equal(t1) || !s2.PausedUntil().Equal(t1.Add(time.Hour)) {
 		t.Error("persisted marks not reloaded")
 	}
-	if got := s2.Recent(5); len(got) != 2 || got[0].Status != StatusFailure {
+	if got := s2.Runs(""); len(got) != 2 || got[0].Status != StatusFailure {
 		t.Errorf("Recent = %+v", got)
 	}
 

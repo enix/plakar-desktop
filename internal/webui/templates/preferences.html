@@ -12,6 +12,13 @@
 {{with .AutostartOther}}<p class="field-warning">The session starts another command: <code>{{.}}</code>. To replace it with this program, clear the box and save, then check it and save again.</p>{{end}}
 </div>
 
+<h2>Scheduled backups</h2>
+<div class="field">
+<label><input type="checkbox" name="disable_on_battery" value="1"{{if .Form.NotOnBattery}} checked{{end}}> Disable on battery</label>
+<label><input type="checkbox" name="disable_on_metered" value="1"{{if .Form.NotOnMetered}} checked{{end}}> Disable on metered connections</label>
+<p class="hint">Applies to all datastores, even local ones. Missed backups run afterwards, for the jobs that catch up. “Back up now” always works, and a backup in progress is not interrupted.</p>
+</div>
+
 <h2>Notifications</h2>
 <div class="field">
 <label><input type="checkbox" name="on_failure" value="1"{{if .Form.OnFailure}} checked{{end}}> When a backup fails or completes with errors</label>

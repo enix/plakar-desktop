@@ -86,15 +86,16 @@ Each run has a page with its details and its log. The page of a run in progress 
 - the page shows the last 512 KiB, and the whole log is available as plain text;
 - "Hide files without error" filters out the `OK ✓` lines over the whole log, which leaves the errors and the summary.
 
-Logs are deleted before the history (see the [prototype](prototype.md) §8); the page of a run says when its log is gone. A failed job links to the log of its last run from the job list. Logs are found through the history: the browser sends the ID of a run, never a path.
+Logs are deleted before the history (see the [prototype](prototype.md) §8); the page of a run says when its log is gone. A failed job links to the log of its last run from the job list. The first line of the tray menu opens the log of the run it is about: the run in progress, else the last failure if a job has failed, else the last successful backup. Each line of the "Jobs" submenu opens the log of the run in progress of that job, else of its last backup, or its history if it has none. Logs are found through the history: the browser sends the ID of a run, never a path.
 
 ### Preferences
 
-Edits the other sections of `config.yml` with the same writing rules as jobs; a setting left at its default is not added to the file.
+Edits the other sections of `config.yml` with the same writing rules as jobs; a default setting that is not changed is not added to the file.
 
 | Section | Settings |
 |---|---|
 | Startup | start with the session; this is the XDG autostart entry `~/.config/autostart/plakar-desktop.desktop`, not a setting of `config.yml` |
+| Scheduled backups | disable on battery (off by default), disable on metered connections (on by default); see the [prototype](prototype.md) §7 |
 | Notifications | on success, on failure, delay after which a backup is overdue |
 | Logs | successful runs kept per job, age and total size kept for runs with errors |
 | Plakar UI | delay before an unused `plakar ui` process is stopped, 0 to never stop it |

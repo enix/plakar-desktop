@@ -39,15 +39,15 @@ func TestAggregate(t *testing.T) {
 		{Name: "a", Level: OK, LastSuccess: now.Add(-time.Hour)},
 		{Name: "b", Level: Warning, Running: true, LastSuccess: now.Add(-time.Minute)},
 	}
-	s := Aggregate(jobs, false, now)
+	s := Aggregate(jobs, false, "", now)
 	if s.Level != Warning || !s.Running || s.Latest == nil || s.Latest.Name != "b" {
 		t.Errorf("summary = %+v", s)
 	}
-	s = Aggregate([]Job{{Name: "a", Level: OK}}, true, now)
+	s = Aggregate([]Job{{Name: "a", Level: OK}}, true, "", now)
 	if s.Level != Paused {
 		t.Errorf("paused summary level = %v", s.Level)
 	}
-	s = Aggregate([]Job{{Name: "a", Level: Failure}}, true, now)
+	s = Aggregate([]Job{{Name: "a", Level: Failure}}, true, "", now)
 	if s.Level != Failure {
 		t.Errorf("failure must win over pause, got %v", s.Level)
 	}
@@ -82,8 +82,20 @@ func TestAgo(t *testing.T) {
 }
 
 func TestAggregateIgnoresDisabledJobs(t *testing.T) {
-	s := Aggregate([]Job{{Name: "a", Level: OK}, {Name: "b", Level: Failure, Disabled: true}}, false, time.Now())
+	s := Aggregate([]Job{{Name: "a", Level: OK}, {Name: "b", Level: Failure, Disabled: true}}, false, "", time.Now())
 	if s.Level != OK {
 		t.Errorf("level = %v, want ok", s.Level)
+	}
+}
+
+func TestHoldShowsAsPaused(t *testing.T) {
+	now := time.Now()
+	for level, want := range map[Level]Level{OK: Paused, Unknown: Paused, Warning: Warning, Failure: Failure} {
+		if s := Aggregate([]Job{{Name: "a", Level: level}}, false, "on battery", now); s.Level != want || s.Paused || s.Hold == "" {
+			t.Errorf("%v: %+v", level, s)
+		}
+	}
+	if s := Aggregate(nil, false, "on battery", now); s.Level != Unknown {
+		t.Errorf("without jobs: %v", s.Level)
 	}
 }

@@ -201,6 +201,10 @@ func (e *Editor) UpdateSettings(s Settings) error {
 			{"binary", old.Plakar.Binary, s.Plakar.Binary},
 			{"extra_args", old.Plakar.ExtraArgs, s.Plakar.ExtraArgs},
 		}},
+		{"conditions", []field{
+			{"disable_on_battery", old.Conditions.DisableOnBattery, s.Conditions.DisableOnBattery},
+			{"disable_on_metered", old.Conditions.DisableOnMetered, s.Conditions.DisableOnMetered},
+		}},
 		{"notifications", []field{
 			{"on_success", old.Notifications.OnSuccess, s.Notifications.OnSuccess},
 			{"on_failure", old.Notifications.OnFailure, s.Notifications.OnFailure},
@@ -380,7 +384,7 @@ func setKey(m *yaml.Node, key string, old, val any) error {
 var jobKeys = []string{"name", "label", "enabled", "store", "paths", "ignore", "ignore_file", "tags", "schedule", "catch_up", "check", "retention"}
 
 // rootKeys is the order of the top-level keys.
-var rootKeys = []string{"version", "plakar", "notifications", "ui", "logs", "jobs"}
+var rootKeys = []string{"version", "plakar", "conditions", "notifications", "ui", "logs", "jobs"}
 
 // insertIndex returns where to add a key: before the first key that follows it in
 // jobKeys or rootKeys, or at the end.

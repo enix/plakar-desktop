@@ -235,6 +235,9 @@ func printStatus(w io.Writer, sum *status.Summary) {
 	if sum.Paused {
 		state += " (paused)"
 	}
+	if sum.Hold != "" {
+		state += " (on hold: " + sum.Hold + ")"
+	}
 	fmt.Fprintf(w, "Overall: %s\n\n", state)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "JOB\tSTORE\tSTATUS\tLAST SUCCESS\tNEXT\tLAST MESSAGE")

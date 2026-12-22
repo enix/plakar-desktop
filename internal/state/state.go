@@ -289,20 +289,6 @@ func (s *Store) Runs(job string) []Run {
 	return out
 }
 
-// Recent returns up to n most recent runs, newest first.
-func (s *Store) Recent(n int) []Run {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if n > len(s.runs) {
-		n = len(s.runs)
-	}
-	out := make([]Run, 0, n)
-	for i := len(s.runs) - 1; i >= 0 && len(out) < n; i-- {
-		out = append(out, s.runs[i])
-	}
-	return out
-}
-
 // Mark returns a persisted scheduler timestamp.
 func (s *Store) Mark(name string) time.Time {
 	s.mu.Lock()

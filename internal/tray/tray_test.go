@@ -41,3 +41,17 @@ func TestIconsRender(t *testing.T) {
 		t.Errorf("cut ring not transparent (alpha %d)", a)
 	}
 }
+
+func TestHeaderText(t *testing.T) {
+	job := []status.Job{{Name: "a"}}
+	for want, s := range map[string]status.Summary{
+		"Paused — No successful backup yet":                                 {Jobs: job, Level: status.Paused, Paused: true, Hold: "on battery"},
+		"On hold (on battery) — No successful backup yet":                   {Jobs: job, Level: status.Paused, Hold: "on battery"},
+		"Paused — Last backup failed — No successful backup yet":            {Jobs: job, Level: status.Failure, Paused: true},
+		"On hold (on battery) — Backups overdue — No successful backup yet": {Jobs: job, Level: status.Stale, Hold: "on battery"},
+	} {
+		if got := HeaderText(s); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
