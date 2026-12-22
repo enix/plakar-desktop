@@ -23,3 +23,7 @@ Early prototype stage: the specification is written, the implementation has not 
 - Specifications live in [`docs/specs/`](docs/specs/):
   - [Prototype](docs/specs/prototype.md)
 - Contributor and AI agent guidelines: [`AGENTS.md`](AGENTS.md)
+
+## License
+
+ISC — see [LICENSE](LICENSE), same license as plakar.
