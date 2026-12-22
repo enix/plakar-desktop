@@ -53,9 +53,10 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 | `internal/tray` | `fyne.io/systray` menu and generated PNG icons |
 | `internal/uimanager` | `plakar ui -no-spawn` processes and `xdg-open` |
 | `internal/webui` | job configuration UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
+| `internal/portal` | native folder chooser (`org.freedesktop.portal.FileChooser` over D-Bus) |
 | `internal/ipc` | HTTP over the Unix socket `$XDG_RUNTIME_DIR/plakar-desktop.sock` |
 
-Dependencies: `fyne.io/systray`, `github.com/godbus/dbus/v5`, `github.com/robfig/cron/v3`, `gopkg.in/yaml.v3`, `github.com/srwiley/oksvg` + `rasterx` (tray icon rendering). Keep the dependency list short; no cgo.
+Dependencies: `fyne.io/systray`, `github.com/godbus/dbus/v5`, `github.com/robfig/cron/v3`, `gopkg.in/yaml.v3`, `golang.org/x/text` (job names from labels), `github.com/srwiley/oksvg` + `rasterx` (tray icon rendering). Keep the dependency list short; no cgo.
 
 Tray icons are the plakar logo (`internal/tray/assets/plakar-logo.svg`, copied unchanged from the plakar repository; it is PlakarKorp's logo) plus a status badge, rendered at runtime. After changing them, run `make icon-preview` and look at `bin/icon-preview.png`.
 

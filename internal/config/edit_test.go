@@ -193,7 +193,7 @@ func TestInvalidJobCanBeFixed(t *testing.T) {
 	p := writeConfig(t, "jobs:\n  - name: a\n    store: s\n    paths: []\n    schedule: nope\n")
 	j := mustRead(t, p).Config.Jobs[0]
 	var fe FieldErrors
-	if err := j.check(); !errors.As(err, &fe) || len(fe) != 2 {
+	if err := j.Validated(); !errors.As(err, &fe) || len(fe) != 2 {
 		t.Errorf("expected errors on paths and schedule, got %v", err)
 	}
 	j.Paths, j.Schedule = []string{"/x"}, "@daily"

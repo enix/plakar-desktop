@@ -44,3 +44,26 @@ button:disabled { opacity: .5; cursor: default; }
 .banner.notice { border-color: var(--ok); }
 .empty { padding: 16px; border: 1px dashed var(--line); border-radius: 8px; color: var(--muted); }
 .hint { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.primary { border-color: var(--info); background: light-dark(#0b62c4, #1f6fd0); color: #fff; }
+.title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 28px; }
+.title h1 { margin: 0 0 12px; }
+.editor { max-width: 640px; }
+.field { margin: 0 0 20px; }
+.field > label, .label, legend, summary { font-weight: 600; }
+.field > label:has(input) { display: block; font-weight: 400; }
+.field > :is(input, select, textarea) { display: block; width: 100%; margin-top: 4px; }
+input, select, textarea { padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); font: inherit; }
+textarea { resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
+fieldset { margin: 0 0 20px; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: 4px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
+output { display: block; margin-top: 6px; }
+details { margin: 0 0 24px; }
+summary { margin-bottom: 12px; cursor: pointer; }
+.field-error { margin: 4px 0; color: var(--bad); }
+[hidden], [class^="if-"] { display: none; }
+fieldset:has(option[value=hourly]:checked) .if-hourly,
+fieldset:has(option[value=daily]:checked) .if-daily,
+fieldset:has(option[value=weekly]:checked) .if-weekly,
+fieldset:has(option[value=custom]:checked) .if-custom { display: inline; }
+.retention:has(#policy option[value=""]:checked) fieldset { display: none; }

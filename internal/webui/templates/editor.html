@@ -1,0 +1,105 @@
+{{define "error"}}{{with .}}<p class="field-error">{{.}}</p>{{end}}{{end}}
+
+{{define "schedule"}}
+<fieldset data-schedule="{{.Prefix}}">
+<legend>{{.Legend}}</legend>
+<div class="row">
+<label>Runs <select name="{{.Prefix}}kind">{{range .Kinds}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>
+<label class="if-hourly">at minute <input type="number" name="{{.Prefix}}minute" min="0" max="59" value="{{.Form.Minute}}"></label>
+<label class="if-weekly">on <select name="{{.Prefix}}weekday">{{range .Weekdays}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select></label>
+<label class="if-daily if-weekly">at <input type="time" name="{{.Prefix}}time" value="{{.Form.Time}}"></label>
+<label class="if-custom">expression <input name="{{.Prefix}}expr" value="{{.Form.Expr}}" placeholder="minute hour day month weekday" spellcheck="false"></label>
+</div>
+{{if .Error}}{{template "error" .Error}}{{end}}
+<output class="hint">{{if not .Error}}{{.Form.Preview}}{{end}}</output>
+</fieldset>
+{{end}}
+
+{{template "head" .Title}}
+<h1>{{.Title}}</h1>
+{{with .Error}}<p class="banner error" role="alert">{{.}}</p>{{end}}
+{{if .Errors}}<p class="banner error" role="alert">Some settings need to be corrected.</p>{{end}}
+<form class="editor" method="post" action="{{if .New}}/jobs/new{{else}}/jobs/edit{{end}}" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+
+<div class="field">
+<label for="label">Label</label>
+<input id="label" name="label" value="{{.Form.Label}}"{{if .New}} autofocus{{end}}>
+{{template "error" (index .Errors "label")}}
+</div>
+
+<div class="field">
+{{if .New}}
+<label for="name">Name</label>
+<input id="name" name="name" value="{{.Form.Name}}" placeholder="Leave empty to derive it from the label" spellcheck="false">
+<p class="hint">Identifies the snapshots of this job in the datastore. It cannot be changed later.</p>
+{{else}}
+<span class="label">Name</span> <code>{{.Form.Name}}</code>
+<input type="hidden" name="name" value="{{.Form.Name}}">
+{{end}}
+{{template "error" (index .Errors "name")}}
+</div>
+
+<div class="field">
+<label for="store">Datastore</label>
+<select id="store" name="store">
+{{if not .Form.Store}}<option value="">Choose…</option>{{end}}
+{{range .Stores}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}
+</select>
+{{template "error" (index .Errors "store")}}
+</div>
+
+<div class="field">
+<label for="paths">Folders to back up</label>
+<textarea id="paths" name="paths" rows="4" placeholder="~/Documents" spellcheck="false">{{.Form.Paths}}</textarea>
+{{template "error" (index .Errors "paths")}}
+<div class="row"><button type="button" id="choose" hidden>Choose folders…</button> <span id="choose-status" class="hint" role="status">One path per line.</span></div>
+</div>
+
+{{template "schedule" .BackupField}}
+
+<div class="field">
+<label for="ignore">Exclusions</label>
+<textarea id="ignore" name="ignore" rows="4" spellcheck="false">{{.Form.Ignore}}</textarea>
+<p class="hint">One pattern per line, with the .gitignore syntax.</p>
+<div class="row" id="patterns" hidden>{{range .Patterns}}<button type="button" value="{{.}}">+ {{.}}</button>{{end}}</div>
+</div>
+
+<div class="retention">
+<div class="field">
+<label for="policy">Retention</label>
+<select id="policy" name="policy">
+<option value="">Keep all snapshots</option>
+{{range .Policies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>Apply policy {{.Text}}</option>{{end}}
+</select>
+<p class="hint">Policies are created with <code>plakar policy add</code>. Snapshots of this job that the policy does not keep are deleted from the datastore.</p>
+{{template "error" (index .Errors "retention.policy")}}
+</div>
+{{template "schedule" .RetentionField}}
+</div>
+
+<details{{if or (index .Errors "tags") (index .Errors "ignore_file")}} open{{end}}>
+<summary>Advanced</summary>
+<div class="field">
+<label><input type="checkbox" name="catch_up" value="1"{{if .Form.CatchUp}} checked{{end}}> Run missed backups when the computer is back on</label>
+<label><input type="checkbox" name="check" value="1"{{if .Form.Check}} checked{{end}}> Check the snapshot after each backup</label>
+</div>
+<div class="field">
+<label for="tags">Tags</label>
+<input id="tags" name="tags" value="{{.Form.Tags}}" placeholder="laptop, work">
+{{template "error" (index .Errors "tags")}}
+</div>
+<div class="field">
+<label for="ignore_file">File with more exclusions</label>
+<input id="ignore_file" name="ignore_file" value="{{.Form.IgnoreFile}}" spellcheck="false">
+{{template "error" (index .Errors "ignore_file")}}
+</div>
+</details>
+
+<div class="actions">
+<button class="primary">{{if .New}}Create job{{else}}Save{{end}}</button>
+<a class="button" href="/">Cancel</a>
+</div>
+</form>
+{{template "foot"}}

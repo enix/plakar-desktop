@@ -15,7 +15,7 @@
 {{end}}
 {{if .Paused}}<p class="banner">Scheduled backups are paused. Resume them from the tray menu.</p>{{end}}
 
-<h1>Backup jobs</h1>
+<div class="title"><h1>Backup jobs</h1>{{if .Datastores}}<a class="button primary" href="/jobs/new">New job</a>{{end}}</div>
 {{range .Jobs}}
 <article class="card">
 <div class="what">
@@ -43,13 +43,15 @@
 <input type="hidden" name="enabled" value="{{not .IsEnabled}}">
 <button aria-label="{{if .IsEnabled}}Disable{{else}}Enable{{end}} {{.DisplayName}}">{{if .IsEnabled}}Disable{{else}}Enable{{end}}</button>
 </form>
+<a class="button" href="/jobs/edit?job={{.Name}}" aria-label="Edit {{.DisplayName}}">Edit</a>
+<a class="button" href="/jobs/new?from={{.Name}}" aria-label="Duplicate {{.DisplayName}}">Duplicate</a>
 <a class="button danger" href="/jobs/delete?job={{.Name}}" aria-label="Delete {{.DisplayName}}">Delete…</a>
 </div>
 </article>
 {{else}}
 {{if not .LoadError}}<p class="empty">No backup job yet.</p>{{end}}
 {{end}}
-<p class="hint">Jobs are added and changed in <code>{{.ConfigPath}}</code>.</p>
+<p class="hint">Jobs are stored in <code>{{.ConfigPath}}</code>, which you can also edit by hand.</p>
 
 <h1>Datastores</h1>
 {{range .Datastores}}
@@ -71,6 +73,7 @@
 <p>No datastore yet. Create one in a terminal with the plakar command, for example:</p>
 <pre>plakar store add mystore location=fs:///mnt/backup passphrase_cmd="secret-tool lookup plakar mystore"
 plakar at @mystore create</pre>
+<p>This page updates by itself once the datastore exists.</p>
 </div>
 {{end}}
 <p class="hint">Datastores are configured with <code>plakar store</code>.</p>

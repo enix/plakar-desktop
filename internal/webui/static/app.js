@@ -29,3 +29,60 @@ if (live) {
   setInterval(refresh, 5000);
   document.addEventListener("visibilitychange", refresh);
 }
+
+// ---- job editor ----
+
+function appendLines(area, values) {
+  const lines = area.value.split("\n").filter((l) => l.trim() !== "");
+  for (const v of values) if (!lines.includes(v)) lines.push(v);
+  area.value = lines.join("\n");
+}
+
+const choose = document.getElementById("choose");
+if (choose) {
+  const info = document.getElementById("choose-status");
+  const hint = info.textContent;
+  choose.hidden = false;
+  choose.addEventListener("click", async () => {
+    choose.disabled = true;
+    info.textContent = "Choose folders in the dialog that opens…";
+    try {
+      const body = new URLSearchParams({ csrf: choose.form.elements.csrf.value });
+      const resp = await fetch("/folders/choose", { method: "POST", body });
+      if (resp.ok) {
+        appendLines(document.getElementById("paths"), await resp.json());
+        info.textContent = hint;
+      } else {
+        info.textContent = await resp.text();
+      }
+    } catch {
+      info.textContent = "plakar-desktop does not answer.";
+    }
+    choose.disabled = false;
+  });
+}
+
+const patterns = document.getElementById("patterns");
+if (patterns) {
+  patterns.hidden = false;
+  patterns.addEventListener("click", (e) => {
+    if (e.target.value) appendLines(document.getElementById("ignore"), [e.target.value]);
+  });
+}
+
+for (const set of document.querySelectorAll("[data-schedule]")) {
+  const output = set.querySelector("output");
+  let last = 0;
+  set.addEventListener("input", async () => {
+    const query = new URLSearchParams();
+    for (const el of set.querySelectorAll("[name]")) {
+      query.set(el.name.slice(set.dataset.schedule.length), el.value);
+    }
+    const id = ++last;
+    try {
+      const resp = await fetch("/schedule/preview?" + query);
+      const text = await resp.text();
+      if (resp.ok && id === last) output.textContent = text;
+    } catch {} // the application was stopped
+  });
+}

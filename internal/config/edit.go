@@ -100,11 +100,15 @@ type Editor struct {
 
 // AddJob appends a job.
 func (e *Editor) AddJob(j Job) error {
-	if err := j.check(); err != nil {
+	var errs FieldErrors
+	if err := j.Validated(); err != nil && !errors.As(err, &errs) {
 		return err
 	}
 	if e.index(j.Name) >= 0 {
-		return FieldErrors{{Field: "name", Message: fmt.Sprintf("a job named %q already exists", j.Name)}}
+		errs = append(errs, FieldError{Field: "name", Message: fmt.Sprintf("a job named %q already exists", j.Name)})
+	}
+	if len(errs) > 0 {
+		return errs
 	}
 	seq, err := e.jobsNode()
 	if err != nil {
@@ -129,7 +133,7 @@ func (e *Editor) UpdateJob(j Job) error {
 	if i < 0 {
 		return ErrJobNotFound
 	}
-	if err := j.check(); err != nil {
+	if err := j.Validated(); err != nil {
 		return err
 	}
 	seq, err := e.jobsNode()

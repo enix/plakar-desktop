@@ -153,6 +153,9 @@ var jobNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
+// ParseSchedule parses a 5-field cron expression or a descriptor such as "@daily".
+func ParseSchedule(expr string) (cron.Schedule, error) { return cronParser.Parse(expr) }
+
 // Validate applies defaults, normalizes values and checks the configuration.
 func (c *Config) Validate() error {
 	if c.Version == 0 {
@@ -207,8 +210,8 @@ func (e FieldErrors) Error() string {
 	return strings.Join(msgs, "; ")
 }
 
-// check validates a job without modifying it.
-func (j Job) check() error {
+// Validated checks a job without modifying it; the error, if any, is a FieldErrors.
+func (j Job) Validated() error {
 	j.Paths = append([]string(nil), j.Paths...)
 	return j.validate()
 }
@@ -224,7 +227,7 @@ func (j *Job) validate() error {
 			fail(field, "%s is required (5-field cron expression)", what)
 			return nil
 		}
-		s, err := cronParser.Parse(expr)
+		s, err := ParseSchedule(expr)
 		if err != nil {
 			fail(field, "invalid %s %q: %v", what, expr, err)
 			return nil

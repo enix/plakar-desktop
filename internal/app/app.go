@@ -14,6 +14,7 @@ import (
 	"github.com/enix/plakar-desktop/internal/ipc"
 	"github.com/enix/plakar-desktop/internal/notify"
 	"github.com/enix/plakar-desktop/internal/plakarcli"
+	"github.com/enix/plakar-desktop/internal/portal"
 	"github.com/enix/plakar-desktop/internal/runner"
 	"github.com/enix/plakar-desktop/internal/scheduler"
 	"github.com/enix/plakar-desktop/internal/state"
@@ -586,11 +587,39 @@ func (a *App) EditConfig(revision string, fn func(*config.Editor) error) error {
 }
 
 // ConfigureURL implements ipc.Handler.
-func (a *App) ConfigureURL() (string, error) { return a.web.URL() }
+func (a *App) ConfigureURL() (string, error) { return a.web.URL("/") }
 
 // Configure opens the configuration UI in the browser.
-func (a *App) Configure() {
-	u, err := a.web.URL()
+func (a *App) Configure() { a.openWeb("/") }
+
+// NewJob opens the form that creates a job.
+func (a *App) NewJob() { a.openWeb("/jobs/new") }
+
+// Stores implements webui.Backend.
+func (a *App) Stores() ([]string, string) {
+	def := ""
+	if dir, err := plakarcli.ConfigDir(); err == nil {
+		def, _ = plakarcli.DefaultStore(dir)
+	}
+	return a.plakarStores(), def
+}
+
+// Policies implements webui.Backend.
+func (a *App) Policies() ([]string, error) {
+	dir, err := plakarcli.ConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	return plakarcli.PolicyNames(dir)
+}
+
+// ChooseFolders implements webui.Backend.
+func (a *App) ChooseFolders(ctx context.Context) ([]string, error) {
+	return portal.ChooseFolders(ctx, "Folders to back up")
+}
+
+func (a *App) openWeb(page string) {
+	u, err := a.web.URL(page)
 	if err == nil {
 		err = uimanager.OpenURL(u)
 	}

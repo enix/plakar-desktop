@@ -48,10 +48,29 @@ func New(st *state.Store, r Enqueuer, log *slog.Logger) *Scheduler {
 	return &Scheduler{state: st, runner: r, log: log, Tick: 30 * time.Second, Grace: 2 * time.Minute}
 }
 
-// SetJobs replaces the scheduled jobs (configuration reload).
+// SetJobs replaces the scheduled jobs (configuration reload). Operations whose schedule
+// changed count from now: a new schedule must not look like a missed run.
 func (s *Scheduler) SetJobs(jobs []config.Job) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := map[string]string{}
+	for _, j := range jobs {
+		now[markName(j.Name, state.KindBackup)] = j.Schedule
+		if j.Retention != nil {
+			now[markName(j.Name, state.KindRetention)] = j.Retention.Schedule
+		}
+	}
+	forget := func(job string, kind state.Kind, schedule string) {
+		if name := markName(job, kind); now[name] != schedule {
+			s.setMark(name, time.Time{})
+		}
+	}
+	for _, j := range s.jobs {
+		forget(j.Name, state.KindBackup, j.Schedule)
+		if j.Retention != nil {
+			forget(j.Name, state.KindRetention, j.Retention.Schedule)
+		}
+	}
 	s.jobs = append([]config.Job(nil), jobs...)
 }
 

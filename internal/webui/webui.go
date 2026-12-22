@@ -38,6 +38,12 @@ type Backend interface {
 	Summary() status.Summary
 	Datastores() []tray.Datastore
 	LaunchUI(target string)
+	// Stores returns the stores a job can use ("@name") and the default one, if any.
+	Stores() (names []string, def string)
+	// Policies returns the names of the plakar retention policies.
+	Policies() ([]string, error)
+	// ChooseFolders shows the native folder chooser; no path means it was cancelled.
+	ChooseFolders(ctx context.Context) ([]string, error)
 	BackupNow(job string)
 	// ConfigPath is the file shown to the user.
 	ConfigPath() string
@@ -66,9 +72,16 @@ type Server struct {
 
 	mu       sync.Mutex
 	srv      *http.Server
-	addr     string               // host:port
-	tokens   map[string]time.Time // single-use login tokens and their expiry
+	addr     string           // host:port
+	tokens   map[string]login // single-use
 	sessions map[string]*session
+
+	choosing sync.Mutex // held while the folder chooser is open
+}
+
+type login struct {
+	expires time.Time
+	page    string // where to go
 }
 
 type session struct {
@@ -83,13 +96,14 @@ func New(b Backend, log *slog.Logger) *Server {
 		log:      log,
 		tmpl:     template.Must(template.ParseFS(templateFS, "templates/*.html")),
 		now:      time.Now,
-		tokens:   map[string]time.Time{},
+		tokens:   map[string]login{},
 		sessions: map[string]*session{},
 	}
 }
 
-// URL starts the server if needed and returns an address that opens a session once.
-func (s *Server) URL() (string, error) {
+// URL starts the server if needed and returns an address that opens a session
+// once and leads to a page, e.g. "/".
+func (s *Server) URL(page string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.srv == nil {
@@ -108,13 +122,13 @@ func (s *Server) URL() (string, error) {
 		s.log.Info("configuration UI listening", "addr", s.addr)
 	}
 	now := s.now()
-	for t, exp := range s.tokens {
-		if now.After(exp) {
+	for t, l := range s.tokens {
+		if now.After(l.expires) {
 			delete(s.tokens, t)
 		}
 	}
 	token := rand.Text()
-	s.tokens[token] = now.Add(tokenTTL)
+	s.tokens[token] = login{now.Add(tokenTTL), page}
 	return "http://" + s.addr + "/login?token=" + token, nil
 }
 
@@ -143,6 +157,12 @@ func (s *Server) Handler() http.Handler {
 		_, _ = w.Write(tray.LogoSVG())
 	})
 	pages.HandleFunc("GET /{$}", s.listJobs)
+	pages.HandleFunc("GET /jobs/new", s.newJob)
+	pages.HandleFunc("POST /jobs/new", s.saveJob(true))
+	pages.HandleFunc("GET /jobs/edit", s.editJob)
+	pages.HandleFunc("POST /jobs/edit", s.saveJob(false))
+	pages.HandleFunc("GET /schedule/preview", s.previewSchedule)
+	pages.HandleFunc("POST /folders/choose", s.chooseFolders)
 	pages.HandleFunc("GET /jobs/delete", s.confirmDelete)
 	pages.HandleFunc("POST /jobs/delete", s.deleteJob)
 	pages.HandleFunc("POST /jobs/enable", s.enableJob)
@@ -198,10 +218,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	name, token := s.cookieName(), r.URL.Query().Get("token")
 	s.mu.Lock()
 	now := s.now()
-	exp, ok := s.tokens[token]
+	page := "/"
+	l, ok := s.tokens[token]
 	delete(s.tokens, token)
 	id := ""
-	if ok && !now.After(exp) {
+	if ok && !now.After(l.expires) {
+		page = l.page
 		for k, v := range s.sessions {
 			if now.Sub(v.used) > sessionIdle {
 				delete(s.sessions, k)
@@ -217,7 +239,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		s.signedOut(w)
 		return
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, page, http.StatusSeeOther)
 }
 
 func (s *Server) session(r *http.Request) *session {
@@ -294,6 +316,8 @@ type listPage struct {
 // notices are selected by the "ok" query parameter after a redirect.
 var notices = map[string]string{
 	"backup":   "Backup requested.",
+	"created":  "Job created. Its first backup runs at the next scheduled time, or with “Back up now”.",
+	"saved":    "Job saved.",
 	"enabled":  "Job enabled.",
 	"disabled": "Job disabled: it is no longer scheduled.",
 	"deleted":  "Job deleted. Its snapshots are still in the datastore.",

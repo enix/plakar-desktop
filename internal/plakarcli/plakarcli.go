@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -402,6 +403,24 @@ func StoreNames(configDir string) ([]string, error) {
 	}
 	slices.Sort(names)
 	return names, nil
+}
+
+// PolicyNames lists the retention policies defined in plakar's policies.yml (read-only).
+func PolicyNames(configDir string) ([]string, error) {
+	data, err := os.ReadFile(filepath.Join(configDir, "policies.yml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Policies map[string]yaml.Node `yaml:"policies"`
+	}
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("parse policies.yml: %w", err)
+	}
+	return slices.Sorted(maps.Keys(doc.Policies)), nil
 }
 
 // DefaultStore returns the default store of plakar's stores.yml ("@name"), or "".

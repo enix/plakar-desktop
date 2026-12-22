@@ -219,3 +219,36 @@ func TestDisabledJob(t *testing.T) {
 		t.Fatalf("expected one backup once enabled, got %+v", fr.tasks)
 	}
 }
+
+func TestChangedScheduleCountsFromNow(t *testing.T) {
+	s, fr, _, jobs := newSched(t, hourly)
+	s.Start(t0)
+	run(s, t0, t0.Add(time.Hour)) // 11:30, ran at 11:00
+	fr.tasks = nil
+	other, err := config.Parse([]byte("jobs: [{name: home, store: s, paths: [/x], schedule: '15 * * * *'}]"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 11:15 is after the last run, but before the change.
+	s.SetJobs(other.Jobs)
+	run(s, t0.Add(time.Hour), t0.Add(100*time.Minute)) // 12:10
+	if len(fr.tasks) != 0 {
+		t.Fatalf("changed schedule ran immediately: %+v", fr.tasks)
+	}
+	// Reloading the same schedule keeps missed runs.
+	s.SetJobs(other.Jobs)
+	s.Poll(t0.Add(3 * time.Hour))
+	run(s, t0.Add(3*time.Hour), t0.Add(3*time.Hour+s.Grace))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerCatchUp {
+		t.Fatalf("expected a catch-up, got %+v", fr.tasks)
+	}
+	// A job removed, then added again, is a new job.
+	fr.tasks = nil
+	s.SetJobs(nil)
+	run(s, t0.Add(3*time.Hour+s.Grace), t0.Add(5*time.Hour))
+	s.SetJobs(jobs)
+	run(s, t0.Add(5*time.Hour), t0.Add(5*time.Hour+10*time.Minute))
+	if len(fr.tasks) != 0 {
+		t.Fatalf("job added again ran immediately: %+v", fr.tasks)
+	}
+}

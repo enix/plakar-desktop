@@ -214,6 +214,7 @@ Datastores                    ▸ @mys3 (default) — jobs: home / @nas …
 ─────────────
 Jobs                          ▸ home: OK 2 h ago — next 14:00
 Last log                      (opens the file in the default editor)
+New job…                      (opens the job editor, see phase 1)
 Configure…                    (opens the job configuration UI, see phase 1)
 Reload configuration
 Open configuration folder

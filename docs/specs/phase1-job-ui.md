@@ -1,6 +1,6 @@
 # Spec — phase 1: job configuration UI
 
-- Status: in progress (steps 1 and 2 implemented; pages not yet reviewed in a desktop browser)
+- Status: implemented, pending desktop validation (page rendering, folder chooser, tray entries)
 - Date: 2026-12-22
 - Builds on: [prototype](prototype.md)
 
@@ -64,7 +64,7 @@ After a successful edit the application reloads its configuration, as "Reload co
 - Store locations and options may contain credentials: only store names are sent to the browser.
 - Known limit: browsers send cookies to every port of a host, so another web server running on `127.0.0.1` and visited with the same browser could read the session cookie.
 
-Entry points: "Configure…" and "New job…" in the tray, and `plakar-desktop configure`, which asks the running instance for an address and opens it (`-print-url` prints it instead). "New job…" comes with the editor.
+Entry points: "Configure…" and "New job…" in the tray, and `plakar-desktop configure`, which asks the running instance for an address and opens it (`-print-url` prints it instead).
 
 ## 5. Screens
 
@@ -80,15 +80,21 @@ Without any store, the page explains how to create one with `plakar store add` a
 
 | Field | Control |
 |---|---|
-| Label, name | text; the name is read-only after creation |
+| Label, name | text; an empty name is derived from the label ("Données perso" gives `donnees-perso`); the name is read-only after creation |
 | Datastore | list of the stores of the plakar configuration; a missing store that the job references is kept and flagged |
-| Folders | list, with a native folder chooser and manual entry |
-| Schedule | hourly, daily, weekly or custom cron expression, with the next three runs |
-| Exclusions | common patterns as checkboxes (`node_modules/`, `.cache/`…) and free text, one pattern per line |
+| Folders | text area, one path per line, filled by a native folder chooser or by hand; paths under the home directory are written with `~` |
+| Schedule | hourly, daily, weekly or custom cron expression, with the next three runs (default: every day at 12:00) |
+| Exclusions | text area, one pattern per line, with buttons that add common patterns (`node_modules/`, `.cache/`…); the order is kept because it matters with `!` patterns |
 | Retention | off, or an existing plakar policy and its schedule |
 | Advanced | tags, `check`, `catch_up`, `ignore_file` |
 
 A browser does not reveal absolute paths of chosen folders. The chooser is therefore opened by the application through `org.freedesktop.portal.FileChooser` (xdg-desktop-portal, over D-Bus). Manual entry remains available when no portal is present.
+
+Errors are shown next to the fields and the input is kept. On a conflict nothing is saved, the input is kept, and saving again applies it to the current file. The form works without JavaScript, except for the folder chooser, the pattern buttons and the live schedule preview.
+
+### Schedule changes
+
+When the schedule of a job changes, or when a job is removed and added again, while the application runs, its occurrences are counted from that moment: a new schedule never triggers an immediate catch-up run. This also applies to changes made by hand and reloaded.
 
 ## 6. Delivery plan
 
@@ -96,9 +102,9 @@ A browser does not reveal absolute paths of chosen folders. The chooser is there
 |---|---|---|
 | 1. Configuration editing (done) | `label`, `enabled`, `config.Read` / `config.Edit`, errors per field | a job can be added, changed and removed in a commented file without damaging it |
 | 2. Web server and job list (done) | server, session, security checks, tray and CLI entry points, job list with its actions except edit and duplicate | jobs can be run, disabled and deleted from the browser |
-| 3. Job editor | form (new, edit, duplicate), schedule preview, folder chooser, first-launch page | a new user with a store creates a working job without opening the YAML file |
+| 3. Job editor (done) | form (new, edit, duplicate), schedule preview, folder chooser, first-launch page | a new user with a store creates a working job without opening the YAML file |
 
 ## 7. Open questions
 
-1. Does the folder chooser portal work, including selecting several folders, on COSMIC and GNOME? To be validated on a real desktop during step 3.
-2. When a schedule is changed, the last scheduled time of the job is kept: if the new schedule has an occurrence between that time and now, one catch-up backup runs right after saving. Keep this, or count from the change?
+1. Does the folder chooser portal work, including selecting several folders, on COSMIC and GNOME? To be validated on a real desktop; the client side is tested against a fake portal.
+2. Should the editor warn about folders that do not exist? Today the backup fails and is reported.

@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"net/http"
@@ -37,6 +38,12 @@ func (f *fakeBackend) Summary() status.Summary {
 }
 func (f *fakeBackend) Datastores() []tray.Datastore {
 	return []tray.Datastore{{Target: "@nas", Label: "@nas"}}
+}
+func (f *fakeBackend) Stores() ([]string, string)  { return []string{"@nas", "@s3"}, "" }
+func (f *fakeBackend) Policies() ([]string, error) { return []string{"weekly"}, nil }
+func (f *fakeBackend) ChooseFolders(context.Context) ([]string, error) {
+	home, _ := os.UserHomeDir()
+	return []string{home + "/Music", "/srv"}, nil
 }
 func (f *fakeBackend) LaunchUI(t string)                     { f.opened = append(f.opened, t) }
 func (f *fakeBackend) BackupNow(j string)                    { f.backups = append(f.backups, j) }
@@ -82,7 +89,7 @@ func start(t *testing.T) (*Server, *fakeBackend, *browser) {
 	}
 	s := New(f, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	t.Cleanup(s.Close)
-	u, err := s.URL()
+	u, err := s.URL("/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +153,7 @@ func TestAccessControl(t *testing.T) {
 		}
 	}
 
-	u, _ := s.URL()
+	u, _ := s.URL("/")
 	path := strings.TrimPrefix(u, b.base)
 	other, _ := cookiejar.New(nil)
 	if code, _ := (&browser{t: t, base: b.base, http: &http.Client{Jar: other}}).get(path); code != 200 {
@@ -156,7 +163,7 @@ func TestAccessControl(t *testing.T) {
 		t.Errorf("second use of a token: %d", code)
 	}
 
-	u, _ = s.URL()
+	u, _ = s.URL("/")
 	s.now = func() time.Time { return time.Now().Add(tokenTTL + time.Minute) }
 	if code, _ := stranger.get(strings.TrimPrefix(u, b.base)); code != 401 {
 		t.Errorf("expired token: %d", code)

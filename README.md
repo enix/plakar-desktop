@@ -37,7 +37,7 @@ make lint
    plakar at @mystore create
    ```
 
-2. Start the application once to create an example configuration, then edit `~/.config/plakar-desktop/config.yml`:
+2. Start the application and choose "New job…" in the tray menu, or edit `~/.config/plakar-desktop/config.yml` by hand (an example is created on first start):
 
    ```yaml
    version: 1
@@ -70,7 +70,7 @@ On GNOME, the tray icon requires the "AppIndicator and KStatusNotifierItem Suppo
 
 - Specifications live in [`docs/specs/`](docs/specs/):
   - [Prototype](docs/specs/prototype.md)
-  - [Phase 1: job configuration UI](docs/specs/phase1-job-ui.md) (in progress)
+  - [Phase 1: job configuration UI](docs/specs/phase1-job-ui.md) (pending desktop validation)
 - Contributor and AI agent guidelines: [`AGENTS.md`](AGENTS.md)
 
 ## License
