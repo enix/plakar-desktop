@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test test-short lint run clean icon-preview
+.PHONY: dist build test test-short lint run clean icon-preview
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/plakar-desktop ./cmd/plakar-desktop
@@ -26,5 +26,9 @@ icon-preview:
 	ICON_PREVIEW=$(CURDIR)/bin/icon-preview.png go test -count=1 -run TestIconPreview ./internal/tray
 	@echo bin/icon-preview.png
 
+# Release files in dist/ (static binaries, deb, rpm), e.g. make dist VERSION=v0.1.0
+dist:
+	packaging/build.sh $(VERSION)
+
 clean:
-	rm -rf bin
+	rm -rf bin dist

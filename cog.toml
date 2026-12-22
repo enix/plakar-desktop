@@ -1,0 +1,20 @@
+# cocogitto (https://docs.cocogitto.io): version numbers and release notes from the commit
+# messages. Used by packaging/release.sh; releases are made by the Release GitHub workflow,
+# not with "cog bump".
+tag_prefix = "v"
+pre = "rc.*"
+
+[changelog]
+template = "remote"
+remote = "github.com"
+owner = "enix"
+repository = "plakar-desktop"
+
+# Release notes are for users: features, fixes, performance, refactoring and reverts only.
+[commit_types]
+docs = { omit_from_changelog = true }
+chore = { omit_from_changelog = true }
+ci = { omit_from_changelog = true }
+test = { omit_from_changelog = true }
+style = { omit_from_changelog = true }
+build = { omit_from_changelog = true }

@@ -42,7 +42,7 @@ The prototype validates the concept and the architecture; the application's own 
 - Installing / updating plakar and its plugins.
 - Secret management in the OS keyring (whatever the plakar configuration provides is used).
 - Native restore (done through `plakar ui`).
-- macOS/Windows support, packaging.
+- macOS/Windows support.
 
 ## 4. Architecture
 
@@ -261,6 +261,14 @@ Quit
 - `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`, like the "Startup" preference of the UI.
 - `plakar-desktop run -open`: also opens the configuration UI; if an instance is already running, only opens its UI. This is what the applications menu entry of the packages runs.
 - `plakar-desktop run -no-tray`: scheduler and notifications without a tray icon (headless testing, desktops without StatusNotifierItem support).
+
+### Packaging
+
+`packaging/build.sh <version>` (`make dist`) builds, for amd64 and arm64, a static binary, a deb and an rpm with [nfpm](https://nfpm.goreleaser.com), and `SHA256SUMS`. Packages install the binary in `/usr/bin`, a menu entry, the icon and the licenses of the included modules. They depend on `xdg-utils` and only recommend `plakar`, which can be installed by other means. They do not enable the start with the session, which is a choice of each user.
+
+Releases are made by the `Release` GitHub workflow, started by hand from `main`. The version and the release notes come from the Conventional Commits since the last version, computed by [cocogitto](https://docs.cocogitto.io) (`cog.toml`, `packaging/release.sh`): `fix` increments the patch number, `feat` the minor one, a breaking change the major one, or the minor one before `1.0.0`. The version can also be chosen by hand, e.g. for `1.0.0`. The notes of a version cover all changes since the last stable version, release candidates included, and leave out the commit types that do not concern users (`docs`, `chore`, `ci`, `test`, `style`, `build`).
+
+`cog bump` itself is not used: it would push an unsigned changelog commit and a tag to `main` before the build. The tag is created with the release, at the end, and there is no `CHANGELOG.md`: the releases page is the changelog. The workflow publishes nothing if there is nothing to release, if the version exists, or if the tests or the installation of a package fail.
 
 ## 12. Delivery plan
 

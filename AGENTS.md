@@ -11,7 +11,7 @@ plakar-desktop is a desktop application (tray icon, cron-like scheduler, notific
 - **Everything in the repository is written in English**: code, identifiers, comments, log and UI strings, documentation, specs, commit messages and PR descriptions.
 - **Markdown prose is not hard-wrapped**: one line per paragraph or list item. Tables and code blocks are formatted normally.
 - **Specifications live in `docs/specs/`**, one Markdown file per spec (e.g. `docs/specs/prototype.md`). Any significant design decision or behavior change must be reflected in the relevant spec, or in a new one.
-- Commit messages follow the Conventional Commits style (`docs: …`, `feat: …`, `fix: …`, `chore: …`).
+- Commit messages follow the Conventional Commits style (`docs: …`, `feat: …`, `fix: …`, `chore: …`). **They determine the next version and the release notes** (cocogitto, `cog.toml`): use `feat` and `fix` only for changes that users see, write their subject for users, and mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
 
 ## Design principles (must be respected)
 
@@ -55,6 +55,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 | `internal/webui` | job, preferences and run history UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
 | `internal/autostart` | XDG autostart entry (start with the session) |
 | `internal/conditions` | on battery (sysfs) and metered connection (NetworkManager over D-Bus) |
+| `packaging` | release files: `build.sh` (static binaries, deb, rpm with nfpm), menu entry; `release.sh` (next version and release notes with cocogitto); used by `.github/workflows/release.yml`, which is started by hand |
 | `internal/portal` | native folder chooser (`org.freedesktop.portal.FileChooser` over D-Bus) |
 | `internal/ipc` | HTTP over the Unix socket `$XDG_RUNTIME_DIR/plakar-desktop.sock` |
 

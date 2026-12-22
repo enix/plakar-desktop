@@ -1,0 +1,106 @@
+# Started by hand: Actions > Release > Run workflow.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Pre-release (release candidate, e.g. v0.2.0-rc.1)
+        type: boolean
+        default: false
+      version:
+        description: Version, only to choose it by hand (e.g. 1.0.0); empty = computed from the commits
+        type: string
+        default: ""
+      draft:
+        description: Create a draft, to review before publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # create the tag and the release
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check the branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are made from main"
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the version comes from the tags and commits
+
+      - name: Install cocogitto
+        env:
+          COG_VERSION: 7.0.0
+          COG_SHA256: e03938ff2c4c86d71c00c0f3284dbbe95c5ca76fe34a51f33e945c23010d59bb
+        run: |
+          target=x86_64-unknown-linux-musl
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o cog.tar.gz "https://github.com/cocogitto/cocogitto/releases/download/$COG_VERSION/cocogitto-$COG_VERSION-$target.tar.gz"
+          echo "$COG_SHA256  cog.tar.gz" | sha256sum -c
+          mkdir cog
+          tar -xzf cog.tar.gz -C cog --strip-components=1 "$target/cog"
+          echo "$RUNNER_TEMP/cog" >> "$GITHUB_PATH"
+
+      - name: Compute the version and the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT: ${{ inputs.version }}
+          PRE: ${{ inputs.prerelease }}
+        run: |
+          if [ -n "$INPUT" ]; then
+            if [ "$PRE" = true ]; then
+              echo "::error::Choose either a version or a pre-release: a version such as 1.0.0-rc.1 is a pre-release"
+              exit 1
+            fi
+            version=$(packaging/release.sh next "$INPUT")
+          elif [ "$PRE" = true ]; then
+            version=$(packaging/release.sh next pre)
+          else
+            version=$(packaging/release.sh next)
+          fi
+          # A draft has no tag yet.
+          releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName --jq '.[].tagName')
+          if printf '%s\n' "$releases" | grep -Fqx -- "$version"; then
+            echo "::error::$version already exists, maybe as a draft: publish or delete it first"
+            exit 1
+          fi
+          packaging/release.sh notes "$version" > "$RUNNER_TEMP/notes.md"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - run: make lint
+      - run: make test
+      - name: Build the release files
+        run: make dist VERSION="$VERSION"
+
+      - name: Install the packages
+        run: |
+          check='test "$(plakar-desktop version)" = "plakar-desktop $VERSION" && test -f /usr/share/applications/plakar-desktop.desktop'
+          docker run --rm -e VERSION -v "$PWD/dist:/dist:ro" debian:stable sh -ec \
+            "apt-get update -q && apt-get install -qy --no-install-recommends /dist/*_amd64.deb && $check"
+          docker run --rm -e VERSION -v "$PWD/dist:/dist:ro" fedora:latest sh -ec \
+            "dnf install -qy --setopt=install_weak_deps=False /dist/*.x86_64.rpm && $check"
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -- --draft="$DRAFT"
+          case "$VERSION" in *-*) set -- "$@" --prerelease ;; esac
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md" "$@" dist/*

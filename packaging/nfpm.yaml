@@ -1,0 +1,38 @@
+# deb and rpm packages, built by packaging/build.sh.
+name: plakar-desktop
+arch: ${GOARCH}
+platform: linux
+version: ${VERSION}
+release: "1"
+section: utils
+priority: optional
+maintainer: Enix
+vendor: Enix
+homepage: https://github.com/enix/plakar-desktop
+license: ISC
+description: |
+  Scheduled plakar backups for workstations and laptops
+  Tray icon, scheduler, notifications and configuration UI on top of the
+  plakar backup command, which must be installed separately.
+depends:
+  - xdg-utils
+recommends:
+  - plakar
+  - xdg-desktop-portal
+contents:
+  - src: dist/build/${GOARCH}/plakar-desktop
+    dst: /usr/bin/plakar-desktop
+    expand: true
+    file_info: {mode: 0755}
+  - src: packaging/plakar-desktop.desktop
+    dst: /usr/share/applications/plakar-desktop.desktop
+    file_info: {mode: 0644}
+  - src: internal/tray/assets/plakar-logo.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/plakar-desktop.svg
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/plakar-desktop/copyright
+    file_info: {mode: 0644}
+  - src: dist/THIRD-PARTY-LICENSES.txt
+    dst: /usr/share/doc/plakar-desktop/THIRD-PARTY-LICENSES.txt
+    file_info: {mode: 0644}

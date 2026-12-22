@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=plakar-desktop
+GenericName=Backup
+Comment=Scheduled plakar backups with tray status
+Exec=/usr/bin/plakar-desktop run -open
+Icon=plakar-desktop
+Terminal=false
+Categories=Utility;Archiving;
+Keywords=backup;restore;snapshot;plakar;
+StartupNotify=false

@@ -18,6 +18,16 @@ Prototype for Linux with a job configuration UI (phase 1), validated on the COSM
 - Linux desktop with a StatusNotifierItem-compatible tray (KDE, or GNOME with the AppIndicator extension)
 - plakar ≥ v1.1.8 in `PATH`, with the required backend plugins installed
 
+## Install
+
+Download a file from the [releases page](https://github.com/enix/plakar-desktop/releases), for x86-64 (`amd64`, `x86_64`) or ARM (`arm64`, `aarch64`):
+
+- **Debian, Ubuntu, Pop!_OS**: `sudo apt install ./plakar-desktop_<version>_amd64.deb`
+- **Fedora, openSUSE**: `sudo dnf install ./plakar-desktop-<version>.x86_64.rpm` (or `zypper install`)
+- **Other distributions**: `plakar-desktop-linux-amd64` is a static binary; `install -D plakar-desktop-linux-amd64 ~/.local/bin/plakar-desktop`
+
+The packages add plakar-desktop to the applications menu. They are not signed: check the files with `sha256sum --ignore-missing -c SHA256SUMS`. To start it with the session, use the preferences.
+
 ## Build
 
 Requires Go (see `go.mod` for the version).
@@ -26,6 +36,7 @@ Requires Go (see `go.mod` for the version).
 make build        # produces bin/plakar-desktop
 make test         # unit tests + integration tests against the real plakar binary, if installed
 make lint
+make dist VERSION=v0.1.0   # static binaries, deb and rpm in dist/
 ```
 
 ## Usage
@@ -65,6 +76,21 @@ make lint
    ```
 
 On GNOME, the tray icon requires the "AppIndicator and KStatusNotifierItem Support" extension. `run -no-tray` runs the scheduler and notifications without an icon.
+
+## Release
+
+In GitHub, open Actions → Release → "Run workflow" on `main`. [cocogitto](https://docs.cocogitto.io) computes the version and the release notes from the commit messages since the last version:
+
+| Commits | Next version after `v0.2.3` | after `v1.2.3` |
+|---|---|---|
+| `fix: …` | `v0.2.4` | `v1.2.4` |
+| `feat: …` | `v0.3.0` | `v1.3.0` |
+| breaking change (`feat!: …` or a `BREAKING CHANGE:` footer) | `v0.3.0` | `v2.0.0` |
+| only other types (`docs`, `chore`, …) | nothing to release | nothing to release |
+
+Options: a pre-release (`v0.3.0-rc.1`, then `-rc.2`, …), a draft to review before publishing, or a version chosen by hand, which is the only way to reach `1.0.0`. The workflow runs the tests, builds the files and installs the packages on Debian and Fedora before it creates the tag and the release.
+
+With `cog` installed, `packaging/release.sh next` shows the next version, and `packaging/release.sh notes <version>` its notes.
 
 ## Documentation
 
