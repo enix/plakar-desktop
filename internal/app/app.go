@@ -3,7 +3,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -18,6 +17,7 @@ import (
 	"github.com/enix/plakar-desktop/internal/scheduler"
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
+	"github.com/enix/plakar-desktop/internal/tray"
 	"github.com/enix/plakar-desktop/internal/uimanager"
 )
 
@@ -433,44 +433,65 @@ func (a *App) setPause(until time.Time) {
 	a.refresh()
 }
 
-// LaunchUI opens plakar's web UI on the store `plakar ui` would use (see uiStore).
-func (a *App) LaunchUI() {
-	go func() {
-		store, err := a.uiStore()
-		if err == nil {
-			err = a.ui.Open(store)
+// Datastores lists the stores shown in the tray: the stores of the plakar configuration,
+// stores used by jobs but missing from it, and plakar's implicit default store
+// (PLAKAR_REPOSITORY or ~/.plakar) when no named default is configured.
+func (a *App) Datastores() []tray.Datastore {
+	a.mu.Lock()
+	jobs := a.cfg.Jobs
+	a.mu.Unlock()
+
+	var (
+		out   []tray.Datastore
+		index = map[string]int{}
+	)
+	add := func(target, label string) int {
+		if i, ok := index[target]; ok {
+			return i
 		}
-		if err != nil {
-			a.log.Error("cannot launch plakar ui", "store", store, "err", err)
+		index[target] = len(out)
+		out = append(out, tray.Datastore{Target: target, Label: label})
+		return len(out) - 1
+	}
+	def := ""
+	if dir, err := plakarcli.ConfigDir(); err == nil {
+		def, _ = plakarcli.DefaultStore(dir)
+		for _, s := range a.plakarStores() {
+			add(s, s)
+		}
+		if def == "" && plakarcli.HasImplicitStore(dir) {
+			add("", "Default store")
+		}
+	}
+	if def != "" {
+		if i, ok := index[def]; ok {
+			out[i].Default = true
+		}
+	}
+	for _, j := range jobs {
+		i := add(j.Store, j.Store)
+		out[i].Jobs = append(out[i].Jobs, j.Name)
+	}
+	return out
+}
+
+// LaunchUI opens plakar's web UI on a store ("" lets plakar pick its default store).
+func (a *App) LaunchUI(target string) {
+	go func() {
+		if err := a.ui.Open(target); err != nil {
+			a.log.Error("cannot launch plakar ui", "store", target, "err", err)
+			name := target
+			if name == "" {
+				name = "the default store"
+			}
 			a.notifier.Send(notify.Notification{
-				Summary: "Cannot launch Plakar UI",
+				Summary: "Cannot open " + name + " in Plakar UI",
 				Body:    err.Error(),
 				Icon:    "dialog-error",
 				Urgency: notify.UrgencyNormal,
 			})
 		}
 	}()
-}
-
-// uiStore returns the store to open in plakar's UI. Like the CLI, "at" is omitted when
-// plakar can resolve a default store by itself (PLAKAR_REPOSITORY, default store in
-// stores.yml, or ~/.plakar); otherwise the store of the first job is used, then the first
-// configured plakar store.
-func (a *App) uiStore() (string, error) {
-	dir, err := plakarcli.ConfigDir()
-	if err == nil && plakarcli.HasImplicitStore(dir) {
-		return "", nil
-	}
-	a.mu.Lock()
-	jobs := a.cfg.Jobs
-	a.mu.Unlock()
-	if len(jobs) > 0 {
-		return jobs[0].Store, nil
-	}
-	if stores := a.plakarStores(); len(stores) > 0 {
-		return stores[0], nil
-	}
-	return "", errors.New("no plakar store configured (plakar store add ...)")
 }
 
 // OpenLastLog opens the log file of the most recent run.

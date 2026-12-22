@@ -60,7 +60,7 @@ A single Go binary `plakar-desktop`, started at session login, running as a sing
 │              status aggregator ──► tray (icon + menu)                  │
 │                                 └─► notifier (D-Bus notifications)     │
 │                                                                        │
-│  tray "Launch Plakar UI" ──► uimanager ──► `plakar ui -no-spawn`       │
+│  tray "Datastores ▸ @x" ──► uimanager ──► `plakar at @x ui -no-spawn`   │
 │                                     └─► xdg-open URL+token             │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -198,7 +198,7 @@ The tray icon reflects the most severe state (order: failure > stale > warning >
 
 ```
 ● Last backup: 2 h ago (home → @mys3)
-Launch Plakar UI
+Datastores                    ▸ @mys3 (default) — jobs: home / @nas …
 ─────────────
 Back up now                   ▸ All / home / …
 Pause                         ▸ 1 h / Until tomorrow / Resume
@@ -220,7 +220,9 @@ Quit
 
 ## 10. `plakar ui` integration
 
-- The single "Launch Plakar UI" menu entry starts (or reuses) a `plakar [at @store] ui -no-spawn -addr 127.0.0.1:<free port>` process. The store is chosen like the CLI does: `at` is omitted when plakar resolves a default store by itself (`PLAKAR_REPOSITORY`, `default` store in `stores.yml`, or `~/.plakar`); otherwise the store of the first job is used, then the first store of the plakar configuration. With no store at all, an error notification is shown.
+- `plakar ui` is not backend-specific, but it serves a single store per process (no store switcher in the UI). The tray therefore has a "Datastores" submenu, in its first section, listing every store: the stores of the plakar configuration (the `default` one is marked), stores referenced by jobs but missing from it, and — when no named default exists — plakar's implicit default store (`PLAKAR_REPOSITORY` or `~/.plakar`) as "Default store" (started without `at`). Each entry shows the jobs using the store.
+- Clicking a store starts (or reuses) a `plakar at @store ui -no-spawn -addr 127.0.0.1:<free port>` process. Errors (e.g. the store cannot be opened) are shown as notifications.
+- The list is built when the menu is built: stores added with `plakar store add` appear after "Reload configuration".
 - The full URL including `plakar_token` is read from the process output and opened with `xdg-open`.
 - One process per target store, stopped when the app exits or after inactivity (`POST /api/quit` or signal).
 - This UI allows browsing snapshots and previewing / downloading files and directories; it is the prototype's "restore" feature.

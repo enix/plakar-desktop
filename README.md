@@ -11,7 +11,7 @@ Prototype: implemented for Linux, being validated on desktops. See the [prototyp
 - Backup stores are configured with the regular plakar CLI (`plakar store add …`, `plakar pkg add …`); plakar-desktop reuses them by name (`@store`).
 - Backup jobs and their cron-like schedules are defined in `~/.config/plakar-desktop/config.yml`.
 - plakar-desktop runs the installed `plakar` binary on schedule, keeps a run history and shows the status of the last backup in the system tray, with desktop notifications on failure or when backups are overdue.
-- Browsing and restoring snapshots is done through plakar's built-in web UI (`plakar ui`), opened from the tray.
+- Browsing and restoring snapshots is done through plakar's built-in web UI (`plakar ui`), opened from the tray's "Datastores" menu (one entry per store).
 
 ## Requirements
 

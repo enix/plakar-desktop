@@ -3,6 +3,7 @@ package tray
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,11 +19,33 @@ type Controller interface {
 	PauseFor(d time.Duration)
 	PauseUntilTomorrow()
 	Resume()
-	LaunchUI()
+	Datastores() []Datastore
+	LaunchUI(target string)
 	OpenLastLog()
 	Reload()
 	OpenConfigDir()
 	Quit()
+}
+
+// Datastore is a plakar store shown in the Datastores menu.
+type Datastore struct {
+	// Target is passed to `plakar at`; "" means plakar's implicit default store.
+	Target  string
+	Label   string
+	Default bool
+	Jobs    []string
+}
+
+// Title is the menu label of a datastore, e.g. "@nas (default) — jobs: home, photos".
+func (d Datastore) Title() string {
+	s := d.Label
+	if d.Default {
+		s += " (default)"
+	}
+	if len(d.Jobs) > 0 {
+		s += " — jobs: " + strings.Join(d.Jobs, ", ")
+	}
+	return s
 }
 
 // Tray owns the systray menu. All methods must be called after systray is ready.
@@ -57,7 +80,16 @@ func (t *Tray) Build() {
 
 	t.header = systray.AddMenuItem("", "")
 	t.header.Disable()
-	t.on(systray.AddMenuItem("Launch Plakar UI", "Browse and restore snapshots in plakar's web UI"), t.ctl.LaunchUI)
+	stores := systray.AddMenuItem("Datastores", "Open a store in Plakar UI to browse and restore snapshots")
+	datastores := t.ctl.Datastores()
+	if len(datastores) == 0 {
+		stores.SetTitle("Datastores (none configured)")
+		stores.Disable()
+	}
+	for _, d := range datastores {
+		target, label := d.Target, d.Label
+		t.on(stores.AddSubMenuItem(d.Title(), "Open "+label+" in Plakar UI"), func() { t.ctl.LaunchUI(target) })
+	}
 	systray.AddSeparator()
 
 	backup := systray.AddMenuItem("Back up now", "Start a backup immediately")
