@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -53,7 +54,6 @@ type App struct {
 
 	mu            sync.Mutex
 	cfg           *config.Config
-	stores        []string
 	tray          Refresher
 	lastStatus    map[string]state.Status // last backup outcome per job
 	staleNotified map[string]time.Time
@@ -223,21 +223,17 @@ func (a *App) applyConfig(cfg *config.Config) {
 	a.ui.SetClient(client)
 	a.sched.SetJobs(cfg.Jobs)
 
-	stores := a.plakarStores()
 	known := map[string]bool{}
-	for _, s := range stores {
+	for _, s := range a.plakarStores() {
 		known[s] = true
 	}
 	for _, j := range cfg.Jobs {
 		if !known[j.Store] {
 			a.log.Warn("job references a store missing from the plakar configuration", "job", j.Name, "store", j.Store)
-			stores = append(stores, j.Store)
-			known[j.Store] = true
 		}
 	}
 	a.mu.Lock()
 	a.cfg = cfg
-	a.stores = stores
 	a.mu.Unlock()
 }
 
@@ -301,13 +297,6 @@ func (a *App) HasJob(name string) bool {
 	defer a.mu.Unlock()
 	_, ok := a.cfg.Job(name)
 	return ok
-}
-
-// Stores implements tray.Controller.
-func (a *App) Stores() []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return append([]string(nil), a.stores...)
 }
 
 // ---- runner events ----
@@ -444,19 +433,44 @@ func (a *App) setPause(until time.Time) {
 	a.refresh()
 }
 
-// Browse opens plakar's web UI for a store.
-func (a *App) Browse(store string) {
+// LaunchUI opens plakar's web UI on the store `plakar ui` would use (see uiStore).
+func (a *App) LaunchUI() {
 	go func() {
-		if err := a.ui.Open(store); err != nil {
-			a.log.Error("cannot open plakar ui", "store", store, "err", err)
+		store, err := a.uiStore()
+		if err == nil {
+			err = a.ui.Open(store)
+		}
+		if err != nil {
+			a.log.Error("cannot launch plakar ui", "store", store, "err", err)
 			a.notifier.Send(notify.Notification{
-				Summary: "Cannot open snapshots of " + store,
+				Summary: "Cannot launch Plakar UI",
 				Body:    err.Error(),
 				Icon:    "dialog-error",
 				Urgency: notify.UrgencyNormal,
 			})
 		}
 	}()
+}
+
+// uiStore returns the store to open in plakar's UI. Like the CLI, "at" is omitted when
+// plakar can resolve a default store by itself (PLAKAR_REPOSITORY, default store in
+// stores.yml, or ~/.plakar); otherwise the store of the first job is used, then the first
+// configured plakar store.
+func (a *App) uiStore() (string, error) {
+	dir, err := plakarcli.ConfigDir()
+	if err == nil && plakarcli.HasImplicitStore(dir) {
+		return "", nil
+	}
+	a.mu.Lock()
+	jobs := a.cfg.Jobs
+	a.mu.Unlock()
+	if len(jobs) > 0 {
+		return jobs[0].Store, nil
+	}
+	if stores := a.plakarStores(); len(stores) > 0 {
+		return stores[0], nil
+	}
+	return "", errors.New("no plakar store configured (plakar store add ...)")
 }
 
 // OpenLastLog opens the log file of the most recent run.

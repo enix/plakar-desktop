@@ -91,6 +91,27 @@ func TestStoreNames(t *testing.T) {
 	if strings.Join(names, ",") != "@a,@b" {
 		t.Errorf("names = %v", names)
 	}
+	if def, err := DefaultStore(dir); err != nil || def != "@b" {
+		t.Errorf("DefaultStore = %q, %v", def, err)
+	}
+}
+
+func TestHasImplicitStore(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PLAKAR_REPOSITORY", "")
+	if HasImplicitStore(dir) {
+		t.Error("no default store expected")
+	}
+	t.Setenv("PLAKAR_REPOSITORY", "fs:///x")
+	if !HasImplicitStore(dir) {
+		t.Error("PLAKAR_REPOSITORY ignored")
+	}
+	t.Setenv("PLAKAR_REPOSITORY", "")
+	_ = os.WriteFile(filepath.Join(dir, "stores.yml"), []byte("default: a\nstores:\n  a: {location: fs:///x}\n"), 0o600)
+	if !HasImplicitStore(dir) {
+		t.Error("default store ignored")
+	}
 }
 
 func TestExitMessage(t *testing.T) {

@@ -60,7 +60,7 @@ A single Go binary `plakar-desktop`, started at session login, running as a sing
 │              status aggregator ──► tray (icon + menu)                  │
 │                                 └─► notifier (D-Bus notifications)     │
 │                                                                        │
-│  tray "Browse…" ──► uimanager ──► `plakar at @store ui -no-spawn`       │
+│  tray "Launch Plakar UI" ──► uimanager ──► `plakar ui -no-spawn`       │
 │                                     └─► xdg-open URL+token             │
 └────────────────────────────────────────────────────────────────────────┘
 ```
@@ -134,7 +134,7 @@ Rules:
 | Latest snapshot | `plakar at @store ls -latest -job <job>` |
 | Check | `plakar at @store check -latest -fast` |
 | Retention | `plakar at @store prune -job <job> -policy <p> -apply` then `plakar at @store maintenance` |
-| Browse / restore | `plakar at @store ui -no-spawn -addr 127.0.0.1:<port>` |
+| Browse / restore | `plakar [at @store] ui -no-spawn -addr 127.0.0.1:<port>` |
 
 ### Execution constraints
 
@@ -198,10 +198,10 @@ The tray icon reflects the most severe state (order: failure > stale > warning >
 
 ```
 ● Last backup: 2 h ago (home → @mys3)
+Launch Plakar UI
 ─────────────
 Back up now                   ▸ All / home / …
 Pause                         ▸ 1 h / Until tomorrow / Resume
-Browse snapshots              ▸ @mys3 / @nas …
 ─────────────
 Jobs                          ▸ home: OK 2 h ago — next 14:00
 Last log                      (opens the file in the default editor)
@@ -220,9 +220,9 @@ Quit
 
 ## 10. `plakar ui` integration
 
-- From the "Browse snapshots" menu, the app starts (or reuses) a `plakar at @store ui -no-spawn -addr 127.0.0.1:<free port>` process.
+- The single "Launch Plakar UI" menu entry starts (or reuses) a `plakar [at @store] ui -no-spawn -addr 127.0.0.1:<free port>` process. The store is chosen like the CLI does: `at` is omitted when plakar resolves a default store by itself (`PLAKAR_REPOSITORY`, `default` store in `stores.yml`, or `~/.plakar`); otherwise the store of the first job is used, then the first store of the plakar configuration. With no store at all, an error notification is shown.
 - The full URL including `plakar_token` is read from the process output and opened with `xdg-open`.
-- One process per store, stopped when the app exits or after inactivity (`POST /api/quit` or signal).
+- One process per target store, stopped when the app exits or after inactivity (`POST /api/quit` or signal).
 - This UI allows browsing snapshots and previewing / downloading files and directories; it is the prototype's "restore" feature.
 
 ## 11. Startup and application CLI

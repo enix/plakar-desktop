@@ -347,21 +347,37 @@ func ConfigDir() (string, error) {
 	return filepath.Join(dir, "plakar"), nil
 }
 
-// StoreNames lists the stores defined in plakar's stores.yml (read-only; values such as
-// credentials are never returned). The names are returned with a leading "@".
-func StoreNames(configDir string) ([]string, error) {
+// storesFile is the subset of plakar's stores.yml read by the app. Store options (which
+// may hold credentials) are never decoded.
+type storesFile struct {
+	Default string               `yaml:"default"`
+	Stores  map[string]yaml.Node `yaml:"stores"`
+}
+
+func readStores(configDir string) (*storesFile, error) {
 	data, err := os.ReadFile(filepath.Join(configDir, "stores.yml"))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return &storesFile{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var doc struct {
-		Stores map[string]yaml.Node `yaml:"stores"`
-	}
+	var doc storesFile
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, fmt.Errorf("parse stores.yml: %w", err)
+	}
+	return &doc, nil
+}
+
+// StoreNames lists the stores defined in plakar's stores.yml (read-only), with a
+// leading "@".
+func StoreNames(configDir string) ([]string, error) {
+	doc, err := readStores(configDir)
+	if err != nil {
+		return nil, err
+	}
+	if len(doc.Stores) == 0 {
+		return nil, nil
 	}
 	names := make([]string, 0, len(doc.Stores))
 	for name := range doc.Stores {
@@ -369,4 +385,30 @@ func StoreNames(configDir string) ([]string, error) {
 	}
 	slices.Sort(names)
 	return names, nil
+}
+
+// DefaultStore returns the default store of plakar's stores.yml ("@name"), or "".
+func DefaultStore(configDir string) (string, error) {
+	doc, err := readStores(configDir)
+	if err != nil || doc.Default == "" {
+		return "", err
+	}
+	return "@" + doc.Default, nil
+}
+
+// HasImplicitStore reports whether plakar resolves a store when "at" is omitted:
+// PLAKAR_REPOSITORY is set, stores.yml has a default store, or ~/.plakar exists.
+func HasImplicitStore(configDir string) bool {
+	if os.Getenv("PLAKAR_REPOSITORY") != "" {
+		return true
+	}
+	if def, _ := DefaultStore(configDir); def != "" {
+		return true
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(home, ".plakar"))
+	return err == nil
 }

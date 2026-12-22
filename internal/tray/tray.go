@@ -14,12 +14,11 @@ import (
 // Controller is implemented by the application; menu actions call it.
 type Controller interface {
 	Summary() status.Summary
-	Stores() []string
 	BackupNow(job string) // "" means all jobs
 	PauseFor(d time.Duration)
 	PauseUntilTomorrow()
 	Resume()
-	Browse(store string)
+	LaunchUI()
 	OpenLastLog()
 	Reload()
 	OpenConfigDir()
@@ -58,6 +57,7 @@ func (t *Tray) Build() {
 
 	t.header = systray.AddMenuItem("", "")
 	t.header.Disable()
+	t.on(systray.AddMenuItem("Launch Plakar UI", "Browse and restore snapshots in plakar's web UI"), t.ctl.LaunchUI)
 	systray.AddSeparator()
 
 	backup := systray.AddMenuItem("Back up now", "Start a backup immediately")
@@ -78,15 +78,6 @@ func (t *Tray) Build() {
 	t.resume = systray.AddMenuItem("Resume", "Resume scheduled backups")
 	t.on(t.resume, t.ctl.Resume)
 
-	browse := systray.AddMenuItem("Browse snapshots", "Open plakar's web UI for a store")
-	stores := t.ctl.Stores()
-	if len(stores) == 0 {
-		browse.Disable()
-	}
-	for _, s := range stores {
-		store := s
-		t.on(browse.AddSubMenuItem(store, ""), func() { t.ctl.Browse(store) })
-	}
 	systray.AddSeparator()
 
 	jobs := systray.AddMenuItem("Jobs", "Status of each job")
