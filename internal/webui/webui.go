@@ -51,6 +51,10 @@ type Backend interface {
 	Runs(job string) []state.Run
 	// LogSettings returns how long logs are kept.
 	LogSettings() config.Logs
+	// Autostart returns whether the application starts with the session, and the command
+	// that is started if it is not this program with this configuration.
+	Autostart() (enabled bool, other string, err error)
+	SetAutostart(enabled bool) error
 	// ConfigPath is the file shown to the user.
 	ConfigPath() string
 	// ReadConfig returns the jobs as written in the configuration file.
@@ -82,6 +86,7 @@ type Server struct {
 	tokens   map[string]login // single-use
 	sessions map[string]*session
 
+	paths    *pathChecker
 	choosing sync.Mutex // held while the folder chooser is open
 }
 
@@ -104,6 +109,7 @@ func New(b Backend, log *slog.Logger) *Server {
 		now:      time.Now,
 		tokens:   map[string]login{},
 		sessions: map[string]*session{},
+		paths:    newPathChecker(),
 	}
 }
 
@@ -168,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	pages.HandleFunc("GET /jobs/edit", s.editJob)
 	pages.HandleFunc("POST /jobs/edit", s.saveJob(false))
 	pages.HandleFunc("GET /schedule/preview", s.previewSchedule)
+	pages.HandleFunc("POST /folders/check", s.checkFolders)
 	pages.HandleFunc("POST /folders/choose", s.chooseFolders)
 	pages.HandleFunc("GET /jobs/delete", s.confirmDelete)
 	pages.HandleFunc("POST /jobs/delete", s.deleteJob)
@@ -309,6 +316,7 @@ type jobRow struct {
 	Last    string
 	Next    string
 	Message string
+	Missing string // warning about folders
 }
 
 type listPage struct {
@@ -365,7 +373,9 @@ func (s *Server) renderList(w http.ResponseWriter, r *http.Request, code int, fa
 			p.LoadError = loadErr.Error()
 		}
 		for _, j := range snap.Config.Jobs {
-			p.Jobs = append(p.Jobs, newRow(j, sum))
+			row := newRow(j, sum)
+			row.Missing = s.paths.missingText(j.Paths)
+			p.Jobs = append(p.Jobs, row)
 		}
 	}
 	s.render(w, code, "jobs.html", p)

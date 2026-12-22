@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -76,5 +77,30 @@ func TestDurationForm(t *testing.T) {
 		if got := newDurationForm(d); got != want {
 			t.Errorf("%v: %v", d, got)
 		}
+	}
+}
+
+func TestAutostartPreference(t *testing.T) {
+	_, f, b := start(t)
+	save := func(on bool) (int, string) {
+		_, page := b.get("/preferences")
+		v := submitted(page)
+		if v.Has("autostart") != f.autostart {
+			t.Errorf("box checked = %v, autostart = %v", v.Has("autostart"), f.autostart)
+		}
+		v.Del("autostart")
+		if on {
+			v.Set("autostart", "1")
+		}
+		return b.form("/preferences", b.base, v)
+	}
+	for _, on := range []bool{true, true, false} {
+		if code, _ := save(on); code != 200 || f.autostart != on {
+			t.Errorf("set to %v: %d, %v", on, code, f.autostart)
+		}
+	}
+	f.autostartErr = errors.New("read-only")
+	if code, body := save(true); code != 500 || !strings.Contains(body, "read-only") || !submitted(body).Has("autostart") {
+		t.Errorf("failure: %d\n%s", code, body)
 	}
 }

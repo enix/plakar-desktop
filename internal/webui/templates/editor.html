@@ -54,6 +54,7 @@
 <label for="paths">Folders to back up</label>
 <textarea id="paths" name="paths" rows="4" placeholder="~/Documents" spellcheck="false">{{.Form.Paths}}</textarea>
 {{template "error" (index .Errors "paths")}}
+<p id="paths-warning" class="field-warning" role="status">{{.Missing}}</p>
 <div class="row"><button type="button" id="choose" hidden>Choose folders…</button> <span id="choose-status" class="hint" role="status">One path per line.</span></div>
 </div>
 

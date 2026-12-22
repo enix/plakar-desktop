@@ -61,6 +61,28 @@ function appendLines(area, values) {
   area.value = lines.join("\n");
 }
 
+const paths = document.getElementById("paths");
+let checking = 0;
+
+// Warns about folders that do not exist; the job can be saved anyway.
+async function checkPaths() {
+  const id = ++checking;
+  try {
+    const body = new URLSearchParams({ csrf: paths.form.elements.csrf.value, paths: paths.value });
+    const resp = await fetch("/folders/check", { method: "POST", body });
+    const text = await resp.text();
+    if (resp.ok && id === checking) document.getElementById("paths-warning").textContent = text;
+  } catch {} // the application was stopped
+}
+
+if (paths) {
+  let timer;
+  paths.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(checkPaths, 600);
+  });
+}
+
 const choose = document.getElementById("choose");
 if (choose) {
   const info = document.getElementById("choose-status");
@@ -73,7 +95,8 @@ if (choose) {
       const body = new URLSearchParams({ csrf: choose.form.elements.csrf.value });
       const resp = await fetch("/folders/choose", { method: "POST", body });
       if (resp.ok) {
-        appendLines(document.getElementById("paths"), await resp.json());
+        appendLines(paths, await resp.json());
+        checkPaths();
         info.textContent = hint;
       } else {
         info.textContent = await resp.text();

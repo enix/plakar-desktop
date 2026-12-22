@@ -21,6 +21,7 @@
 <div class="what">
 <h2>{{.DisplayName}}</h2>
 <p>{{.PathList}} → {{.Store}}</p>
+{{with .Missing}}<p class="field-warning">{{.}}</p>{{end}}
 {{if .Message}}<p class="message">{{.Message}} <a href="/runs/log?id={{.Status.LastRun.ID}}">View log</a></p>{{end}}
 </div>
 <dl>

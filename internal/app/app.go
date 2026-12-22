@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/enix/plakar-desktop/internal/autostart"
 	"github.com/enix/plakar-desktop/internal/config"
 	"github.com/enix/plakar-desktop/internal/ipc"
 	"github.com/enix/plakar-desktop/internal/notify"
@@ -605,6 +606,27 @@ func (a *App) Runs(job string) []state.Run {
 	}
 	slices.SortFunc(out, func(x, y state.Run) int { return y.Start.Compare(x.Start) })
 	return append(out, done...)
+}
+
+// Autostart implements webui.Backend.
+func (a *App) Autostart() (enabled bool, other string, err error) {
+	enabled, command, err := autostart.Status()
+	if err != nil || !enabled {
+		return false, "", err
+	}
+	if expected, err := autostart.Command(a.opts.ConfigPath); err == nil && command != expected {
+		other = command
+	}
+	return true, other, nil
+}
+
+// SetAutostart implements webui.Backend.
+func (a *App) SetAutostart(enabled bool) error {
+	if !enabled {
+		return autostart.Disable()
+	}
+	_, err := autostart.Enable(a.opts.ConfigPath)
+	return err
 }
 
 // ConfigPath implements webui.Backend.

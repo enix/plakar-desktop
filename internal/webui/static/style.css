@@ -69,6 +69,8 @@ legend { padding: 0; margin-bottom: 4px; }
 output { display: block; margin-top: 6px; }
 details { margin: 0 0 24px; }
 summary { margin-bottom: 12px; cursor: pointer; }
+.field-warning, .what .field-warning { margin: 4px 0; color: var(--warn); overflow-wrap: anywhere; }
+.field-warning:empty { display: none; }
 .field-error { margin: 4px 0; color: var(--bad); }
 [hidden], [class^="if-"] { display: none; }
 fieldset:has(option[value=hourly]:checked) .if-hourly,

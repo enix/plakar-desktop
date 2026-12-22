@@ -21,12 +21,14 @@ import (
 )
 
 type fakeBackend struct {
-	path     string
-	revision string
-	loadErr  error
-	backups  []string
-	opened   []string
-	runs     []state.Run
+	path         string
+	revision     string
+	loadErr      error
+	backups      []string
+	opened       []string
+	runs         []state.Run
+	autostart    bool
+	autostartErr error
 }
 
 func (f *fakeBackend) Summary() status.Summary {
@@ -56,6 +58,13 @@ func (f *fakeBackend) Runs(job string) []state.Run {
 		}
 	}
 	return out
+}
+func (f *fakeBackend) Autostart() (bool, string, error) { return f.autostart, "", nil }
+func (f *fakeBackend) SetAutostart(on bool) error {
+	if f.autostartErr == nil {
+		f.autostart = on
+	}
+	return f.autostartErr
 }
 func (f *fakeBackend) LaunchUI(t string)                     { f.opened = append(f.opened, t) }
 func (f *fakeBackend) BackupNow(j string)                    { f.backups = append(f.backups, j) }

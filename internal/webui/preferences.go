@@ -149,10 +149,13 @@ type preferencesPage struct {
 	Form                       preferencesForm
 	Errors                     fieldErrors
 	Error                      string
+	Autostart                  bool
+	AutostartOther             string // command started instead of this program
 }
 
 func (s *Server) renderPreferences(w http.ResponseWriter, r *http.Request, code int, p preferencesPage) {
 	p.CSRF, p.ConfigPath = csrfOf(r), s.backend.ConfigPath()
+	_, p.AutostartOther, _ = s.backend.Autostart()
 	s.render(w, code, "preferences.html", p)
 }
 
@@ -162,7 +165,11 @@ func (s *Server) showPreferences(w http.ResponseWriter, r *http.Request) {
 		s.renderList(w, r, http.StatusUnprocessableEntity, err)
 		return
 	}
-	s.renderPreferences(w, r, http.StatusOK, preferencesPage{Revision: snap.Revision, Form: newPreferencesForm(snap.Config.Settings)})
+	p := preferencesPage{Revision: snap.Revision, Form: newPreferencesForm(snap.Config.Settings)}
+	if p.Autostart, _, err = s.backend.Autostart(); err != nil {
+		p.Error = "Cannot read the autostart entry: " + err.Error()
+	}
+	s.renderPreferences(w, r, http.StatusOK, p)
 }
 
 // errInvalidForm stops an edit whose form has errors, which are shown next to the fields.
@@ -184,11 +191,24 @@ func (s *Server) savePreferences(w http.ResponseWriter, r *http.Request) {
 		}
 		return err
 	})
+	p := preferencesPage{Revision: r.PostForm.Get("revision"), Form: form, Errors: errs, Autostart: r.PostForm.Get("autostart") != ""}
 	if err == nil {
-		s.finish(w, r, "preferences", nil)
+		// Last, and not part of the file: nothing changes if the form is refused.
+		on, _, err := s.backend.Autostart()
+		if err != nil || on != p.Autostart {
+			err = s.backend.SetAutostart(p.Autostart)
+		}
+		if err == nil {
+			s.finish(w, r, "preferences", nil)
+			return
+		}
+		p.Error = "The other preferences are saved, but the start with the session could not be changed: " + err.Error()
+		if snap, err := s.backend.ReadConfig(); err == nil {
+			p.Revision = snap.Revision
+		}
+		s.renderPreferences(w, r, http.StatusInternalServerError, p)
 		return
 	}
-	p := preferencesPage{Revision: r.PostForm.Get("revision"), Form: form, Errors: errs}
 	code := http.StatusUnprocessableEntity
 	switch {
 	case errors.Is(err, config.ErrConflict):

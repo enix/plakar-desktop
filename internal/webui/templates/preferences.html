@@ -6,6 +6,12 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <input type="hidden" name="revision" value="{{.Revision}}">
 
+<h2>Startup</h2>
+<div class="field">
+<label><input type="checkbox" name="autostart" value="1"{{if .Autostart}} checked{{end}}> Start plakar-desktop when the session opens</label>
+{{with .AutostartOther}}<p class="field-warning">The session starts another command: <code>{{.}}</code>. To replace it with this program, clear the box and save, then check it and save again.</p>{{end}}
+</div>
+
 <h2>Notifications</h2>
 <div class="field">
 <label><input type="checkbox" name="on_failure" value="1"{{if .Form.OnFailure}} checked{{end}}> When a backup fails or completes with errors</label>

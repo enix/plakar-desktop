@@ -11,8 +11,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -20,6 +18,7 @@ import (
 	"fyne.io/systray"
 
 	"github.com/enix/plakar-desktop/internal/app"
+	"github.com/enix/plakar-desktop/internal/autostart"
 	"github.com/enix/plakar-desktop/internal/config"
 	"github.com/enix/plakar-desktop/internal/ipc"
 	"github.com/enix/plakar-desktop/internal/plakarcli"
@@ -313,49 +312,10 @@ func cmdBackupNow(g globals, args []string, log *slog.Logger) error {
 }
 
 func cmdInstallAutostart(g globals) error {
-	exe, err := os.Executable()
+	path, err := autostart.Enable(g.configPath)
 	if err != nil {
-		return err
-	}
-	if exe, err = filepath.EvalSymlinks(exe); err != nil {
-		return err
-	}
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "autostart", app.AppName+".desktop")
-	execLine := quoteExec(exe)
-	if def, _ := config.DefaultPath(); g.configPath != def {
-		execLine += " -config " + quoteExec(g.configPath)
-	}
-	content := strings.Join([]string{
-		"[Desktop Entry]",
-		"Type=Application",
-		"Name=plakar-desktop",
-		"Comment=Scheduled plakar backups with tray status",
-		"Exec=" + execLine + " run",
-		"Icon=drive-harddisk",
-		"Terminal=false",
-		"X-GNOME-Autostart-enabled=true",
-		"X-GNOME-Autostart-Delay=10",
-		"",
-	}, "\n")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		return err
 	}
 	fmt.Println("Autostart entry written to", path)
 	return nil
-}
-
-// quoteExec quotes an argument for a desktop entry Exec key.
-func quoteExec(s string) string {
-	if !strings.ContainsAny(s, " \t\"'\\$`") {
-		return s
-	}
-	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", "$", `\$`)
-	return `"` + r.Replace(s) + `"`
 }

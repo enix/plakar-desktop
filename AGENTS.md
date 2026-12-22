@@ -53,6 +53,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 | `internal/tray` | `fyne.io/systray` menu and generated PNG icons |
 | `internal/uimanager` | `plakar ui -no-spawn` processes and `xdg-open` |
 | `internal/webui` | job, preferences and run history UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
+| `internal/autostart` | XDG autostart entry (start with the session) |
 | `internal/portal` | native folder chooser (`org.freedesktop.portal.FileChooser` over D-Bus) |
 | `internal/ipc` | HTTP over the Unix socket `$XDG_RUNTIME_DIR/plakar-desktop.sock` |
 

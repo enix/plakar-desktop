@@ -251,7 +251,7 @@ Quit
 - `plakar-desktop backup-now [job]` without a running instance runs the backup synchronously (one-shot mode) and records it in the history.
 - `plakar-desktop reload`: asks the running instance to reload its configuration.
 - `plakar-desktop configure`: opens the job configuration UI of the running instance (see [phase 1](phase1-job-ui.md)).
-- `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`.
+- `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`, like the "Startup" preference of the UI.
 - `plakar-desktop run -no-tray`: scheduler and notifications without a tray icon (headless testing, desktops without StatusNotifierItem support).
 
 ## 12. Delivery plan

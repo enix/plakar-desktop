@@ -94,6 +94,7 @@ Edits the other sections of `config.yml` with the same writing rules as jobs; a 
 
 | Section | Settings |
 |---|---|
+| Startup | start with the session; this is the XDG autostart entry `~/.config/autostart/plakar-desktop.desktop`, not a setting of `config.yml` |
 | Notifications | on success, on failure, delay after which a backup is overdue |
 | Logs | successful runs kept per job, age and total size kept for runs with errors |
 | Plakar UI | delay before an unused `plakar ui` process is stopped, 0 to never stop it |
@@ -117,6 +118,10 @@ A browser does not reveal absolute paths of chosen folders. The chooser is there
 
 Errors are shown next to the fields and the input is kept. On a conflict nothing is saved, the input is kept, and saving again applies it to the current file. The form works without JavaScript, except for the folder chooser, the pattern buttons and the live schedule preview.
 
+### Missing folders
+
+The editor (while typing and after choosing folders) and the job list warn about folders that do not exist. It is only a warning: a job can be saved for a disk that is not connected yet. A file system that does not answer within 500 ms gives no warning and does not block the page.
+
 ### Schedule changes
 
 When the schedule of a job changes, or when a job is removed and added again, while the application runs, its occurrences are counted from that moment: a new schedule never triggers an immediate catch-up run. This also applies to changes made by hand and reloaded.
@@ -134,4 +139,3 @@ When the schedule of a job changes, or when a job is removed and added again, wh
 ## 7. Open questions
 
 1. Does the folder chooser portal work on GNOME? It is validated on COSMIC, including selecting several folders.
-2. Should the editor warn about folders that do not exist? Today the backup fails and is reported.

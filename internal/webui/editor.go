@@ -34,6 +34,7 @@ type editorPage struct {
 	Stores   []option
 	Policies []option
 	Patterns []string
+	Missing  string // warning about folders
 }
 
 // ScheduleField is what the "schedule" template needs.
@@ -85,6 +86,7 @@ func choices(selected string, names []string) []option {
 func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, code int, p editorPage) {
 	p.CSRF = csrfOf(r)
 	p.Patterns = commonPatterns
+	p.Missing = s.paths.missingText(lines(p.Form.Paths))
 	var stores []string
 	configured, _ := s.backend.Stores()
 	stores = append(stores, configured...)
