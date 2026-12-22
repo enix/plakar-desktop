@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -69,9 +70,30 @@ const (
 	historyFile    = "history.jsonl"
 	stateFile      = "state.json"
 	logsDir        = "logs"
-	historyMax     = 2000
-	historyCompact = 1000
+	historyCompact = 1000 // most recent runs, always kept
+	historySlack   = 1000 // runs to drop before the file is rewritten
+	historyErrors  = 5000 // older runs with errors
 )
+
+// Retention is what Clean keeps. "Errors" are failed, incomplete and interrupted runs.
+type Retention struct {
+	LogsOK     int           // logs of successful runs, per job
+	ErrorAge   time.Duration // runs with errors and their logs
+	ErrorsSize int64         // total size of the logs of runs with errors, in bytes
+}
+
+// trim keeps the most recent runs, and runs with errors since cutoff.
+func trim(runs []Run, cutoff time.Time) []Run {
+	recent := max(0, len(runs)-historyCompact)
+	var older []Run // newest first
+	for i := recent - 1; i >= 0 && len(older) < historyErrors; i-- {
+		if r := runs[i]; r.Status != StatusSuccess && r.Start.After(cutoff) {
+			older = append(older, r)
+		}
+	}
+	slices.Reverse(older)
+	return append(older, runs[recent:]...)
+}
 
 type persisted struct {
 	Marks       map[string]time.Time `json:"marks"`
@@ -83,7 +105,7 @@ type Store struct {
 	dir string
 
 	mu          sync.Mutex
-	runs        []Run // chronological, bounded
+	runs        []Run // chronological, bounded by Clean
 	last        map[string]Run
 	lastSuccess map[string]time.Time
 	seeded      map[string]time.Time
@@ -146,39 +168,38 @@ func (s *Store) loadHistory() error {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	lines := 0
 	for sc.Scan() {
-		lines++
 		var r Run
 		if json.Unmarshal(sc.Bytes(), &r) != nil {
 			continue // skip corrupted lines
 		}
 		s.index(r)
 	}
-	if err := sc.Err(); err != nil {
-		return err
-	}
-	if lines > historyMax {
-		return s.compactLocked()
-	}
-	return nil
+	return sc.Err()
 }
 
 func (s *Store) index(r Run) {
 	s.runs = append(s.runs, r)
-	if len(s.runs) > historyMax {
-		s.runs = append([]Run(nil), s.runs[len(s.runs)-historyCompact:]...)
-	}
 	s.last[key(r.Job, r.Kind)] = r
 	if r.Kind == KindBackup && r.Succeeded() && r.End.After(s.lastSuccess[r.Job]) {
 		s.lastSuccess[r.Job] = r.End
 	}
 }
 
-func (s *Store) compactLocked() error {
-	if len(s.runs) > historyCompact {
-		s.runs = append([]Run(nil), s.runs[len(s.runs)-historyCompact:]...)
+// Clean applies a retention to the logs and the history.
+func (s *Store) Clean(now time.Time, keep Retention) error {
+	return errors.Join(s.cleanLogs(now, keep), s.cleanHistory(now.Add(-keep.ErrorAge)))
+}
+
+// cleanHistory rewrites the history once enough runs can be dropped.
+func (s *Store) cleanHistory(cutoff time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	kept := trim(s.runs, cutoff)
+	if len(s.runs)-len(kept) < historySlack {
+		return nil
 	}
+	s.runs = kept
 	var b strings.Builder
 	for _, r := range s.runs {
 		line, _ := json.Marshal(r)
@@ -255,6 +276,19 @@ func (s *Store) Seed(job string, t time.Time) {
 	}
 }
 
+// Runs returns the runs of a job ("" for all jobs) still in the history, newest first.
+func (s *Store) Runs(job string) []Run {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Run
+	for i := len(s.runs) - 1; i >= 0; i-- {
+		if job == "" || s.runs[i].Job == job {
+			out = append(out, s.runs[i])
+		}
+	}
+	return out
+}
+
 // Recent returns up to n most recent runs, newest first.
 func (s *Store) Recent(n int) []Run {
 	s.mu.Lock()
@@ -307,16 +341,26 @@ func (s *Store) saveLocked() error {
 	return writeAtomic(filepath.Join(s.dir, stateFile), data)
 }
 
-// RotateLogs deletes run logs beyond the keep most recent ones or older than maxAge.
-func (s *Store) RotateLogs(keep int, maxAge time.Duration) error {
+// cleanLogs deletes the logs that are no longer worth keeping. A log without a run in the
+// history belongs to a run in progress or interrupted, and is kept like an error. The most
+// recent log of an error is kept whatever its size.
+func (s *Store) cleanLogs(now time.Time, keep Retention) error {
 	dir := filepath.Join(s.dir, logsDir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
+	// Read the history after the directory: a log listed as successful is complete.
+	ok := map[string]string{} // log of a successful run -> job
+	for _, r := range s.Runs("") {
+		if r.Status == StatusSuccess {
+			ok[r.ID+".log"] = r.Job
+		}
+	}
 	type logFile struct {
-		path string
+		name string
 		mod  time.Time
+		size int64
 	}
 	var files []logFile
 	for _, e := range entries {
@@ -327,14 +371,27 @@ func (s *Store) RotateLogs(keep int, maxAge time.Duration) error {
 		if err != nil {
 			continue
 		}
-		files = append(files, logFile{filepath.Join(dir, e.Name()), info.ModTime()})
+		files = append(files, logFile{e.Name(), info.ModTime(), info.Size()})
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-	cutoff := time.Now().Add(-maxAge)
-	var errs []error
-	for i, f := range files {
-		if i >= keep || f.mod.Before(cutoff) {
-			if err := os.Remove(f.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+	var (
+		errs      []error
+		succeeded = map[string]int{}
+		failed    int
+		size      int64
+	)
+	for _, f := range files {
+		var drop bool
+		if job, found := ok[f.name]; found {
+			succeeded[job]++
+			drop = succeeded[job] > keep.LogsOK
+		} else {
+			failed++
+			size += f.size
+			drop = now.Sub(f.mod) > keep.ErrorAge || failed > 1 && size > keep.ErrorsSize
+		}
+		if drop {
+			if err := os.Remove(filepath.Join(dir, f.name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				errs = append(errs, err)
 			}
 		}

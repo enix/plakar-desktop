@@ -1,8 +1,11 @@
 package state
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -69,27 +72,108 @@ func TestCorruptedHistoryLineSkipped(t *testing.T) {
 	}
 }
 
-func TestRotateLogs(t *testing.T) {
+const day = 24 * time.Hour
+
+var keepTest = Retention{LogsOK: 5, ErrorAge: 365 * day, ErrorsSize: 1000}
+
+func TestCleanLogs(t *testing.T) {
 	s, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	logs := filepath.Join(s.Dir(), logsDir)
 	now := time.Now()
-	for i := 0; i < 5; i++ {
-		p := filepath.Join(logs, string(rune('a'+i))+".log")
-		_ = os.WriteFile(p, nil, 0o600)
-		_ = os.Chtimes(p, now.Add(-time.Duration(i)*time.Hour), now.Add(-time.Duration(i)*time.Hour))
+	add := func(id string, st Status, age time.Duration, size int64) string {
+		at := now.Add(-age)
+		p := filepath.Join(s.Dir(), logsDir, id+".log")
+		if err := os.WriteFile(p, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Truncate(p, size) // sparse
+		_ = os.Chtimes(p, at, at)
+		if st != "" {
+			if err := s.Record(Run{ID: id, Job: "j", Kind: KindBackup, Status: st, Start: at, End: at, LogFile: p}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p
 	}
-	old := filepath.Join(logs, "old.log")
-	_ = os.WriteFile(old, nil, 0o600)
-	_ = os.Chtimes(old, now.Add(-40*24*time.Hour), now.Add(-40*24*time.Hour))
+	keep := map[string]bool{}
+	for i := range keepTest.LogsOK + 10 {
+		keep[add(fmt.Sprint("ok", i), StatusSuccess, time.Duration(i)*time.Hour, 10)] = i < keepTest.LogsOK
+	}
+	other := now.Add(-100 * day) // the logs of a job do not push out those of another one
+	weekly := filepath.Join(s.Dir(), logsDir, "weekly.log")
+	_ = os.WriteFile(weekly, nil, 0o600)
+	_ = os.Chtimes(weekly, other, other)
+	_ = s.Record(Run{ID: "weekly", Job: "weekly", Status: StatusSuccess, Start: other, End: other})
+	keep[weekly] = true
+	keep[add("running", "", 0, 10)] = true
+	keep[add("failed", StatusFailure, 300*day, 10)] = true
+	keep[add("warned", StatusWarning, 300*day, 10)] = true
+	keep[add("too old", StatusFailure, 400*day, 10)] = false
+	check := func() {
+		t.Helper()
+		if err := s.Clean(now, keepTest); err != nil {
+			t.Fatal(err)
+		}
+		for p, want := range keep {
+			if _, err := os.Stat(p); (err == nil) != want {
+				t.Errorf("%s kept = %v, want %v", filepath.Base(p), err == nil, want)
+			}
+		}
+	}
+	check()
+	// Beyond the total size, the oldest errors go first; successful runs do not count.
+	keep[add("big", StatusFailure, 200*day, keepTest.ErrorsSize-100)] = true
+	keep[add("big2", StatusFailure, 250*day, 200)] = false
+	for p := range keep {
+		if n := filepath.Base(p); n == "failed.log" || n == "warned.log" {
+			keep[p] = false
+		}
+	}
+	check()
+}
 
-	if err := s.RotateLogs(3, 30*24*time.Hour); err != nil {
+func TestHistoryKeepsErrorsLonger(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	entries, _ := os.ReadDir(logs)
-	if len(entries) != 3 {
-		t.Errorf("kept %d logs, want 3", len(entries))
+	now := time.Now()
+	var b strings.Builder
+	const n = 9000 // one per hour: a bit more than a year
+	for i := range n {
+		r := Run{ID: fmt.Sprint(i), Job: "j", Kind: KindBackup, Status: StatusSuccess, Start: now.Add(-time.Duration(n-i) * time.Hour)}
+		if i%100 == 0 {
+			r.Status = StatusFailure
+		}
+		line, _ := json.Marshal(r)
+		b.Write(append(line, '\n'))
+	}
+	if err := os.WriteFile(filepath.Join(dir, historyFile), []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // the second time from the compacted file
+		s, err := Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Clean(now, keepTest); err != nil {
+			t.Fatal(err)
+		}
+		runs := s.Runs("j")
+		failed := 0
+		for i, r := range runs {
+			if r.Status == StatusFailure {
+				failed++
+			}
+			if i > 0 && !r.Start.Before(runs[i-1].Start) {
+				t.Fatal("history out of order")
+			}
+		}
+		// 90 failures, of which 0, 100 and 200 are more than a year old.
+		if failed != 87 || len(runs) != historyCompact+77 {
+			t.Errorf("%d runs, %d failures", len(runs), failed)
+		}
 	}
 }

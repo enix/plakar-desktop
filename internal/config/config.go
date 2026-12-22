@@ -32,8 +32,32 @@ type Config struct {
 	Plakar        Plakar        `yaml:"plakar"`
 	Notifications Notifications `yaml:"notifications"`
 	UI            UI            `yaml:"ui"`
+	Logs          Logs          `yaml:"logs"`
 	Jobs          []Job         `yaml:"jobs"`
 }
+
+// Logs holds how long the logs of runs are kept.
+type Logs struct {
+	KeepSuccessful  *int `yaml:"keep_successful"`
+	KeepErrorsDays  *int `yaml:"keep_errors_days"`
+	MaxErrorsSizeMB *int `yaml:"max_errors_size_mb"`
+}
+
+func intOr(p *int, def int) int {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+// Successful is the number of logs of successful runs kept for each job (default 50).
+func (l Logs) Successful() int { return intOr(l.KeepSuccessful, 50) }
+
+// ErrorsDays is how long runs with errors and their logs are kept (default one year).
+func (l Logs) ErrorsDays() int { return intOr(l.KeepErrorsDays, 365) }
+
+// ErrorsSizeMB bounds the total size of the logs of runs with errors (default 500).
+func (l Logs) ErrorsSizeMB() int { return intOr(l.MaxErrorsSizeMB, 500) }
 
 // UI holds settings of the plakar web UI processes started from the tray.
 type UI struct {
@@ -175,6 +199,15 @@ func (c *Config) Validate() error {
 	}
 	if c.UI.IdleTimeout != nil && *c.UI.IdleTimeout < 0 {
 		return errors.New("ui.idle_timeout must be positive or 0 (disabled)")
+	}
+	if c.Logs.Successful() < 0 {
+		return errors.New("logs.keep_successful must be 0 or more")
+	}
+	if d := c.Logs.ErrorsDays(); d < 1 || d > 36500 {
+		return errors.New("logs.keep_errors_days must be between 1 and 36500")
+	}
+	if n := c.Logs.ErrorsSizeMB(); n < 1 || n > 1<<20 {
+		return errors.New("logs.max_errors_size_mb must be between 1 and 1048576")
 	}
 
 	var errs []error
@@ -331,6 +364,11 @@ notifications:
 
 ui:
   idle_timeout: 30m       # stop a plakar ui process 30 min after it was last opened from the tray (0: never)
+
+logs:
+  keep_successful: 50     # logs of successful runs kept, per job
+  keep_errors_days: 365   # runs with errors and their logs
+  max_errors_size_mb: 500 # total size of the logs of runs with errors (the oldest are deleted first)
 
 jobs: []
 # jobs:

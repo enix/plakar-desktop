@@ -13,7 +13,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 header { border-bottom: 1px solid var(--line); background: var(--card); }
-header a { display: flex; align-items: center; gap: 10px; max-width: 960px; margin: auto; padding: 12px 20px; color: inherit; font-weight: 600; text-decoration: none; }
+header a, header a:visited { display: flex; align-items: center; gap: 10px; max-width: 960px; margin: auto; padding: 12px 20px; color: inherit; font-weight: 600; text-decoration: none; }
 main { max-width: 960px; margin: auto; padding: 8px 20px 48px; }
 h1 { margin: 28px 0 12px; font-size: 20px; }
 h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
@@ -67,3 +67,17 @@ fieldset:has(option[value=daily]:checked) .if-daily,
 fieldset:has(option[value=weekly]:checked) .if-weekly,
 fieldset:has(option[value=custom]:checked) .if-custom { display: inline; }
 .retention:has(#policy option[value=""]:checked) fieldset { display: none; }
+
+/* run history */
+a { color: var(--info); }
+a.button { color: var(--text); }
+a.primary { color: #fff; }
+a.danger { color: var(--bad); }
+.table { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { color: var(--muted); font-size: 13px; font-weight: 600; }
+td small { color: var(--muted); overflow-wrap: anywhere; }
+.nowrap { white-space: nowrap; }
+.log { padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); white-space: pre-wrap; overflow-wrap: anywhere; }

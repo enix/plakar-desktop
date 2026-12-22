@@ -101,6 +101,11 @@ notifications:
 ui:
   idle_timeout: 30m         # stop a plakar ui process 30 min after it was last opened from the tray (0: never)
 
+logs:                       # optional; also applies to the history of runs with errors
+  keep_successful: 50       # logs of successful runs kept, per job (0: none)
+  keep_errors_days: 365     # runs with errors and their logs
+  max_errors_size_mb: 500   # total size of the logs of runs with errors
+
 jobs:
   - name: home              # identifies the snapshots of the job (-job): do not change it afterwards
     label: Home folder      # optional, displayed instead of the name
@@ -179,9 +184,9 @@ Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls
 
 Directory: `~/.local/state/plakar-desktop/`
 
-- `history.jsonl`: one JSON record per run `{id, job, store, kind (backup|retention), trigger (schedule|catchup|manual), start, end, exit_code, status, message, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`; compacted to the last 1000 runs when it exceeds 2000 lines.
+- `history.jsonl`: one JSON record per run `{id, job, store, kind (backup|retention), trigger (schedule|catchup|manual), start, end, exit_code, status, message, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`; holds at least the last 1000 runs, plus older runs with errors for `logs.keep_errors_days` (at most 5000); rewritten once 1000 runs can be dropped.
 - `state.json`: scheduler marks and pause state.
-- `logs/<run-id>.log`: raw plakar output; rotation (keep N=50 runs / 30 days).
+- `logs/<run-id>.log`: raw plakar output; retention is set in the `logs` section of the configuration. By default, the logs of the 50 most recent successful runs of each job are kept, and those of runs with errors (failures, warnings, interrupted runs) for one year, or less (oldest deleted first) if they exceed 500 MB in total. It is applied at startup (unless the configuration is invalid) and after each run.
 - At startup, if a job has no history, the latest known snapshot is fetched with `plakar at @store ls -latest` (filtered with `-job <job>`) to initialize the state — this takes backups made from the CLI into account.
 
 ## 9. Status, tray and notifications

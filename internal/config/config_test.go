@@ -74,6 +74,21 @@ func TestUIIdleTimeout(t *testing.T) {
 	}
 }
 
+func TestLogs(t *testing.T) {
+	cfg, err := Parse([]byte("logs: {keep_successful: 0, keep_errors_days: 30}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l := cfg.Logs; l.Successful() != 0 || l.ErrorsDays() != 30 || l.ErrorsSizeMB() != 500 {
+		t.Errorf("logs = %d, %d, %d", l.Successful(), l.ErrorsDays(), l.ErrorsSizeMB())
+	}
+	for _, doc := range []string{"keep_successful: -1", "keep_errors_days: 0", "keep_errors_days: 999999", "max_errors_size_mb: 0"} {
+		if _, err := Parse([]byte("logs: {" + doc + "}")); err == nil {
+			t.Errorf("%s accepted", doc)
+		}
+	}
+}
+
 func TestParseEmpty(t *testing.T) {
 	cfg, err := Parse(nil)
 	if err != nil {

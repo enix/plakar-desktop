@@ -1,0 +1,31 @@
+{{template "head" (print .Operation " of " .JobLabel)}}
+<p><a href="/runs?job={{.Job}}">Runs of {{.JobLabel}}</a></p>
+<h1>{{.Operation}} of {{.JobLabel}}, {{.Started}}</h1>
+<div id="live"{{if .Running}} data-refresh{{end}}>
+<div class="card">
+<dl>
+<div><dt>Result</dt><dd><span class="state {{.State}}">{{.Text}}</span></dd></div>
+<div><dt>Datastore</dt><dd>{{.Store}}</dd></div>
+<div><dt>Started by</dt><dd>{{.StartedBy}}</dd></div>
+<div><dt>Duration</dt><dd>{{.Duration}}</dd></div>
+{{with .SnapshotID}}<div><dt>Snapshot</dt><dd><code>{{.}}</code></dd></div>{{end}}
+{{with .BytesOut}}<div><dt>Written</dt><dd>{{.}}</dd></div>{{end}}
+{{if .ExitCode}}<div><dt>Exit code</dt><dd>{{.ExitCode}}</dd></div>{{end}}
+</dl>
+{{with .Detail}}<p>{{.}}</p>{{end}}
+</div>
+{{if .Missing}}
+<p class="empty">The log of this run is not available{{if not .Running}}: it was probably deleted. {{template "kept" .Logs}}{{else}}.{{end}}</p>
+{{else if .ReadFail}}
+<p class="banner error" role="alert">Cannot read the log: {{.ReadFail}}</p>
+{{else}}
+<div class="actions">
+{{if .HideOK}}<a class="button" href="/runs/log?id={{.ID}}">Show all lines</a>{{else}}<a class="button" href="/runs/log?id={{.ID}}&amp;hide=ok">Hide files without error</a>{{end}}
+<a class="button" href="/runs/raw?id={{.ID}}">Whole log as text</a>
+</div>
+{{if .Log.Hidden}}<p class="hint">{{.Log.Hidden}} lines about files saved without error are hidden.</p>{{end}}
+{{if .Log.Cut}}<p class="hint">The log is long: only its end is shown.</p>{{end}}
+<pre class="log">{{.Log.Text}}</pre>
+{{end}}
+</div>
+{{template "foot"}}

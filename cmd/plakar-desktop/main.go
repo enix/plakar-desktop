@@ -15,6 +15,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"fyne.io/systray"
 
@@ -295,6 +296,9 @@ func cmdBackupNow(g globals, args []string, log *slog.Logger) error {
 		if res.Status == state.StatusFailure {
 			failed++
 		}
+	}
+	if err := st.Clean(time.Now(), app.LogRetention(cfg.Logs)); err != nil {
+		log.Warn("cleaning logs and history", "err", err)
 	}
 	if ran == 0 {
 		if job != "" {

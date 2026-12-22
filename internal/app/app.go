@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -132,8 +133,9 @@ func (a *App) Start() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel = cancel
 
-	if err := a.state.RotateLogs(50, 30*24*time.Hour); err != nil {
-		a.log.Warn("log rotation", "err", err)
+	// With an invalid configuration, the defaults could delete what the user wants to keep.
+	if _, err := a.ConfigState(); err == nil {
+		a.cleanState()
 	}
 	a.wg.Add(3)
 	go func() { defer a.wg.Done(); a.sched.Run(ctx) }()
@@ -155,6 +157,29 @@ func (a *App) Stop() {
 		a.ipc.Close()
 	}
 	a.notifier.Close()
+}
+
+// LogSettings implements webui.Backend.
+func (a *App) LogSettings() config.Logs {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cfg.Logs
+}
+
+// LogRetention converts the configuration of logs.
+func LogRetention(l config.Logs) state.Retention {
+	return state.Retention{
+		LogsOK:     l.Successful(),
+		ErrorAge:   time.Duration(l.ErrorsDays()) * 24 * time.Hour,
+		ErrorsSize: int64(l.ErrorsSizeMB()) << 20,
+	}
+}
+
+// cleanState applies the log retention of the configuration in use.
+func (a *App) cleanState() {
+	if err := a.state.Clean(time.Now(), LogRetention(a.LogSettings())); err != nil {
+		a.log.Warn("cleaning logs and history", "err", err)
+	}
 }
 
 func (a *App) loop(ctx context.Context) {
@@ -323,6 +348,7 @@ func (a *App) RunStarted(state.Run) { a.refresh() }
 // RunFinished implements runner.Events.
 func (a *App) RunFinished(r state.Run) {
 	defer a.refresh()
+	a.cleanState()
 	a.mu.Lock()
 	cfg := a.cfg
 	prev := a.lastStatus[r.Job]
@@ -563,6 +589,22 @@ func (a *App) ReloadConfig() error {
 		t.Build()
 	}
 	return nil
+}
+
+// Runs implements webui.Backend.
+func (a *App) Runs(job string) []state.Run {
+	// A run is recorded before it stops being in progress: read in this order, it cannot
+	// be missed, but may be seen twice.
+	running := a.runner.Running()
+	done := a.state.Runs(job)
+	var out []state.Run
+	for _, r := range running {
+		if (job == "" || r.Job == job) && !slices.ContainsFunc(done, func(d state.Run) bool { return d.ID == r.ID }) {
+			out = append(out, r)
+		}
+	}
+	slices.SortFunc(out, func(x, y state.Run) int { return y.Start.Compare(x.Start) })
+	return append(out, done...)
 }
 
 // ConfigPath implements webui.Backend.

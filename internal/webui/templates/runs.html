@@ -1,0 +1,35 @@
+{{template "head" .Title}}
+<h1>{{.Title}}</h1>
+<div id="live" data-refresh>
+{{if .Runs}}
+{{$all := not .Job}}
+<div class="table" tabindex="0" role="region" aria-label="{{.Title}}">
+<table>
+<thead><tr><th>Started</th>{{if $all}}<th>Job</th>{{end}}<th>Operation</th><th>Started by</th><th>Result</th><th>Duration</th><th>Written</th><th>Log</th></tr></thead>
+<tbody>
+{{range .Runs}}
+<tr>
+<td class="nowrap">{{.Started}}</td>
+{{if $all}}<td><a href="/runs?job={{.Job}}">{{.JobLabel}}</a></td>{{end}}
+<td>{{.Operation}}</td>
+<td>{{.StartedBy}}</td>
+<td><span class="state {{.State}}">{{.Text}}</span>{{with .Detail}}<br><small>{{.}}</small>{{end}}</td>
+<td class="nowrap">{{.Duration}}</td>
+<td class="nowrap">{{or .BytesOut "-"}}</td>
+<td class="nowrap"><a href="/runs/log?id={{.ID}}" aria-label="View the log of {{.JobLabel}}, {{.Started}}">View log</a></td>
+</tr>
+{{end}}
+</tbody>
+</table>
+</div>
+{{else}}
+<p class="empty">No run yet.</p>
+{{end}}
+<p class="actions">
+{{with .Newer}}<a class="button" href="{{.}}">Newer</a>{{end}}
+{{with .Older}}<a class="button" href="{{.}}">Older</a>{{end}}
+</p>
+</div>
+<p class="hint">{{template "kept" .Logs}} Backups made directly with the plakar command are not listed here.</p>
+<p><a href="/">Back to the jobs</a></p>
+{{template "foot"}}

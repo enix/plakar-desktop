@@ -1,4 +1,4 @@
-// Keeps the state of the jobs up to date. The page works without it.
+// Keeps the state of jobs and runs up to date. The page works without it.
 "use strict";
 
 // A reload must not show "Backup requested." again.
@@ -9,10 +9,10 @@ if (new URLSearchParams(location.search).has("ok")) {
 const live = document.getElementById("live");
 
 async function refresh() {
-  if (document.hidden) return;
+  if (document.hidden || !live.hasAttribute("data-refresh")) return;
   let page;
   try {
-    const resp = await fetch("/");
+    const resp = await fetch(location.pathname + location.search);
     if (resp.status === 401) return location.reload();
     if (!resp.ok) return;
     page = new DOMParser().parseFromString(await resp.text(), "text/html");
@@ -22,7 +22,10 @@ async function refresh() {
   const next = page.getElementById("live");
   // Do not take the keyboard focus or a text selection away.
   const busy = live.contains(document.activeElement) || !getSelection().isCollapsed;
-  if (next && !busy && next.innerHTML !== live.innerHTML) live.replaceChildren(...next.childNodes);
+  if (!next || busy) return;
+  // The log of a finished run no longer changes.
+  live.toggleAttribute("data-refresh", next.hasAttribute("data-refresh"));
+  if (next.innerHTML !== live.innerHTML) live.replaceChildren(...next.childNodes);
 }
 
 if (live) {

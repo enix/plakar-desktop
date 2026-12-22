@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 	"github.com/enix/plakar-desktop/internal/tray"
 )
@@ -25,13 +26,14 @@ type fakeBackend struct {
 	loadErr  error
 	backups  []string
 	opened   []string
+	runs     []state.Run
 }
 
 func (f *fakeBackend) Summary() status.Summary {
 	s := status.Summary{At: time.Now()}
 	if cfg, err := config.Load(f.path); err == nil {
 		for _, j := range cfg.Jobs {
-			s.Jobs = append(s.Jobs, status.Job{Name: j.Name, Store: j.Store, Disabled: !j.IsEnabled()})
+			s.Jobs = append(s.Jobs, status.Job{Name: j.Name, Label: j.Label, Store: j.Store, Disabled: !j.IsEnabled()})
 		}
 	}
 	return s
@@ -44,6 +46,16 @@ func (f *fakeBackend) Policies() ([]string, error) { return []string{"weekly"}, 
 func (f *fakeBackend) ChooseFolders(context.Context) ([]string, error) {
 	home, _ := os.UserHomeDir()
 	return []string{home + "/Music", "/srv"}, nil
+}
+func (f *fakeBackend) LogSettings() config.Logs { n := 7; return config.Logs{KeepSuccessful: &n} }
+func (f *fakeBackend) Runs(job string) []state.Run {
+	var out []state.Run
+	for _, r := range f.runs {
+		if job == "" || r.Job == job {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 func (f *fakeBackend) LaunchUI(t string)                     { f.opened = append(f.opened, t) }
 func (f *fakeBackend) BackupNow(j string)                    { f.backups = append(f.backups, j) }

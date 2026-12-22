@@ -2,7 +2,7 @@
 {{$p := .}}
 {{with .Error}}<p class="banner error" role="alert">{{.}}</p>{{end}}
 {{with .Notice}}<p class="banner notice" role="status">{{.}}</p>{{end}}
-<div id="live">
+<div id="live" data-refresh>
 {{with .LoadError}}
 <div class="banner error" role="alert"><strong>The configuration file is invalid.</strong> The last valid configuration stays in use.<pre>{{.}}</pre></div>
 {{end}}
@@ -21,7 +21,7 @@
 <div class="what">
 <h2>{{.DisplayName}}</h2>
 <p>{{.PathList}} → {{.Store}}</p>
-{{with .Message}}<p class="message">{{.}}</p>{{end}}
+{{if .Message}}<p class="message">{{.Message}} <a href="/runs/log?id={{.Status.LastRun.ID}}">View log</a></p>{{end}}
 </div>
 <dl>
 <div><dt>State</dt><dd><span class="state {{.State}}">{{.Text}}</span></dd></div>
@@ -43,6 +43,7 @@
 <input type="hidden" name="enabled" value="{{not .IsEnabled}}">
 <button aria-label="{{if .IsEnabled}}Disable{{else}}Enable{{end}} {{.DisplayName}}">{{if .IsEnabled}}Disable{{else}}Enable{{end}}</button>
 </form>
+<a class="button" href="/runs?job={{.Name}}" aria-label="History of {{.DisplayName}}">History</a>
 <a class="button" href="/jobs/edit?job={{.Name}}" aria-label="Edit {{.DisplayName}}">Edit</a>
 <a class="button" href="/jobs/new?from={{.Name}}" aria-label="Duplicate {{.DisplayName}}">Duplicate</a>
 <a class="button danger" href="/jobs/delete?job={{.Name}}" aria-label="Delete {{.DisplayName}}">Delete…</a>
@@ -51,6 +52,7 @@
 {{else}}
 {{if not .LoadError}}<p class="empty">No backup job yet.</p>{{end}}
 {{end}}
+<p><a href="/runs">History of all jobs</a></p>
 <p class="hint">Jobs are stored in <code>{{.ConfigPath}}</code>, which you can also edit by hand.</p>
 
 <h1>Datastores</h1>

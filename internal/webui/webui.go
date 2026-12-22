@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 	"github.com/enix/plakar-desktop/internal/tray"
 )
@@ -45,6 +46,11 @@ type Backend interface {
 	// ChooseFolders shows the native folder chooser; no path means it was cancelled.
 	ChooseFolders(ctx context.Context) ([]string, error)
 	BackupNow(job string)
+	// Runs returns the runs of a job ("" for all), newest first. Runs in progress come
+	// first and have no end.
+	Runs(job string) []state.Run
+	// LogSettings returns how long logs are kept.
+	LogSettings() config.Logs
 	// ConfigPath is the file shown to the user.
 	ConfigPath() string
 	// ReadConfig returns the jobs as written in the configuration file.
@@ -168,6 +174,9 @@ func (s *Server) Handler() http.Handler {
 	pages.HandleFunc("POST /jobs/enable", s.enableJob)
 	pages.HandleFunc("POST /jobs/backup", s.backupJob)
 	pages.HandleFunc("POST /datastores/open", s.openDatastore)
+	pages.HandleFunc("GET /runs", s.listRuns)
+	pages.HandleFunc("GET /runs/log", s.showLog)
+	pages.HandleFunc("GET /runs/raw", s.rawLog)
 	pages.HandleFunc("POST /reload", s.reload)
 
 	root := http.NewServeMux()

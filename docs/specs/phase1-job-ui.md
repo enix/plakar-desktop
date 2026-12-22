@@ -16,12 +16,12 @@ Create, edit, disable and delete backup jobs from a graphical interface instead 
 | Datastores | read-only, taken from the plakar configuration | plakar's configuration is the source of truth |
 | What a job backs up | `paths`; plakar sources may come later | keeps the current job format |
 | Retention policies | select an existing plakar policy; creation stays in the CLI | same rule as datastores |
-| Scope | jobs only; run history and preferences come afterwards | smaller first usable version |
+| Scope | jobs first, then the run history and logs (step 4); preferences come afterwards | smaller first usable version |
 
 ### Out of scope
 
 - Creating or changing stores, sources and policies.
-- Run history browser and editing of the application preferences (`notifications`, `ui`, `plakar`): next iteration.
+- Editing of the application preferences (`notifications`, `ui`, `logs`, `plakar`): next iteration.
 - Remote access: the UI is only reachable from the local machine.
 
 ## 3. Configuration file
@@ -76,6 +76,17 @@ The list shows the content of the file, combined with the status of the loaded j
 
 Without any store, the page explains how to create one with `plakar store add` and `plakar at @name create`, and offers to check again.
 
+### Run history and logs
+
+Each job has a "History" page listing its backup and retention runs, newest first, 50 per page: start time, operation, what started it, result, duration, amount written. Runs in progress come first. "History of all jobs" also covers deleted jobs. The history holds at least the last 1000 runs started by the application, and runs with errors for `logs.keep_errors_days` (one year by default); backups made directly with the plakar CLI are not listed.
+
+Each run has a page with its details and its log. The log of a run in progress is refreshed every 5 seconds. plakar writes one line per file, so logs can be very long:
+
+- the page shows the last 512 KiB, and the whole log is available as plain text;
+- "Hide files without error" filters out the `OK ✓` lines over the whole log, which leaves the errors and the summary.
+
+Logs are deleted before the history (see the [prototype](prototype.md) §8); the page of a run says when its log is gone. A failed job links to the log of its last run from the job list. Logs are found through the history: the browser sends the ID of a run, never a path.
+
 ### Job editor
 
 | Field | Control |
@@ -103,6 +114,7 @@ When the schedule of a job changes, or when a job is removed and added again, wh
 | 1. Configuration editing (done) | `label`, `enabled`, `config.Read` / `config.Edit`, errors per field | a job can be added, changed and removed in a commented file without damaging it |
 | 2. Web server and job list (done) | server, session, security checks, tray and CLI entry points, job list with its actions except edit and duplicate | jobs can be run, disabled and deleted from the browser |
 | 3. Job editor (done) | form (new, edit, duplicate), schedule preview, folder chooser, first-launch page | a new user with a store creates a working job without opening the YAML file |
+| 4. Run history and logs (done) | history per job and for all jobs, log of each run, log retention that favours errors | the cause of a failed backup can be read from the browser |
 
 ## 7. Open questions
 
