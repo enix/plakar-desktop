@@ -1,6 +1,6 @@
 # Spec — plakar-desktop prototype
 
-- Status: draft
+- Status: implemented (first iteration), pending desktop validation
 - Date: 2026-12-22
 - Target: Linux (desktop / laptop), plakar CLI ≥ v1.1.8
 
@@ -130,10 +130,10 @@ Rules:
 | Action | Command |
 |---|---|
 | List stores | read `stores.yml` / `plakar store show -json` |
-| Backup | `plakar at @store backup [-check] [-tag t1,t2] [-ignore p]… [-ignore-file f] <paths…>` |
-| Latest snapshot | `plakar at @store ls -latest` (or `ls` + parsing) |
+| Backup | `plakar at @store backup -no-progress -job <job> [-check] [-tag t1,t2] [-ignore p]… [-ignore-file f] <paths…>` |
+| Latest snapshot | `plakar at @store ls -latest -job <job>` |
 | Check | `plakar at @store check -latest -fast` |
-| Retention | `plakar at @store prune -policy <p> -apply` then `plakar at @store maintenance` |
+| Retention | `plakar at @store prune -job <job> -policy <p> -apply` then `plakar at @store maintenance` |
 | Browse / restore | `plakar at @store ui -no-spawn -addr 127.0.0.1:<port>` |
 
 ### Execution constraints
@@ -141,9 +141,11 @@ Rules:
 - The child process is started **without a TTY** (stdin closed, new session): if no passphrase is available through the configuration (`passphrase`, `passphrase_cmd`) or the environment, plakar fails instead of blocking on a prompt. This case is reported as "passphrase unavailable" (code 77).
 - The user's environment is passed through unchanged (allows `PLAKAR_PASSPHRASE`, AWS variables, etc.).
 - stdout/stderr are fully captured into one log file per run.
-- Without a TTY, plakar uses its text renderer (`-json` is only active on a terminal): the parser extracts the snapshot ID, duration, volumes and per-path errors (`KO ✗ path: err`). The **exit code is authoritative** for the status; parsing is informational only.
+- Without a TTY, plakar uses its text renderer (`-json` is only active on a terminal): the parser extracts the snapshot ID, duration, volumes and per-path errors (`KO ✘ path: err`). The **exit code is authoritative** for the status; parsing is informational only.
 - Only one run at a time per store (in-memory lock); a scheduled run that fires while a run on the same store is in progress is queued (no duplicates).
 - Cancellation: SIGINT to the process, then SIGKILL after a timeout.
+
+Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls` and `prune` filter on it, so retention only applies to the job's own snapshots and backups made from the CLI with the same `-job` are recognized.
 
 ### Exit code mapping
 
@@ -161,7 +163,9 @@ Rules:
 
 - Each job has a cron expression (local time).
 - `state` keeps, for each job, the time of the last scheduled run and of the last success.
-- **Catch-up**: at startup and on resume from sleep (logind `PrepareForSleep` signal via D-Bus, or clock-jump detection as a fallback), if `catch_up: true` and a scheduled occurrence was missed, the job is run once (not once per missed occurrence), after a 2-minute grace delay.
+- The scheduler polls every 30 s instead of arming timers. For each job operation (backup, retention) it persists a "mark": the time the operation was last scheduled. The operation is due when the next cron occurrence after the mark is in the past. A new job starts counting from the app start (it does not run immediately).
+- **Catch-up**: an occurrence is considered missed when it is more than two ticks late (the machine was off or asleep, the app was not running, or the scheduler was paused). If `catch_up: true` the job is run once (not once per missed occurrence), otherwise it is skipped until the next occurrence.
+- **Grace delay**: nothing runs during the 2 minutes following startup or resume from sleep. Resume is detected from a wall-clock gap between two ticks (the monotonic clock stops during suspend), which needs no D-Bus integration.
 - "Pause" menu: 1 h / until tomorrow / indefinitely; jobs skipped during the pause are caught up on resume if `catch_up` is set.
 - "Back up now" runs all jobs (or a chosen job) immediately.
 
@@ -169,9 +173,10 @@ Rules:
 
 Directory: `~/.local/state/plakar-desktop/`
 
-- `history.db` (SQLite) or `history.jsonl` for the prototype: one record per run `{id, job, store, kind (backup|check|prune|maintenance), trigger (schedule|catchup|manual), start, end, exit_code, status, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`.
+- `history.jsonl`: one JSON record per run `{id, job, store, kind (backup|retention), trigger (schedule|catchup|manual), start, end, exit_code, status, message, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`; compacted to the last 1000 runs when it exceeds 2000 lines.
+- `state.json`: scheduler marks and pause state.
 - `logs/<run-id>.log`: raw plakar output; rotation (keep N=50 runs / 30 days).
-- At startup, if a job has no history, the latest known snapshot is fetched with `plakar at @store ls -latest` (filtered by the job's tags) to initialize the state — this takes backups made from the CLI into account.
+- At startup, if a job has no history, the latest known snapshot is fetched with `plakar at @store ls -latest` (filtered with `-job <job>`) to initialize the state — this takes backups made from the CLI into account.
 
 ## 9. Status, tray and notifications
 
@@ -225,7 +230,10 @@ Quit
 - `plakar-desktop run`: starts tray + scheduler (default command).
 - `plakar-desktop status`: prints job status (text / `-json`) — useful for debugging and scripts.
 - `plakar-desktop backup-now [job]`: asks the running instance to start a backup (Unix socket at `$XDG_RUNTIME_DIR/plakar-desktop.sock`); only one instance is allowed.
+- `plakar-desktop backup-now [job]` without a running instance runs the backup synchronously (one-shot mode) and records it in the history.
+- `plakar-desktop reload`: asks the running instance to reload its configuration.
 - `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`.
+- `plakar-desktop run -no-tray`: scheduler and notifications without a tray icon (headless testing, desktops without StatusNotifierItem support).
 
 ## 12. Delivery plan
 
@@ -267,11 +275,18 @@ Text output observed:
 Implications:
 
 - Running plakar without a TTY is a valid fail-fast strategy for missing passphrases (exit 77); the exit code mapping in §6 is confirmed for 66 and 77.
-- The summary line `<id>: <command> completed without errors in <duration> (in: <size>, out: <size>)` provides the snapshot ID, duration and volumes; a failing variant still needs to be captured.
+- The summary line `<id>: <command> completed without errors in <duration> (in: <size>, out: <size>)` provides the snapshot ID, duration and volumes.
+- An unreadable file produces `<id>: KO ✘ <path>: <error>` (note the `✘` character) and the summary `backup completed with 1 error in …`, **with exit code 0**: the app reports it as a warning.
+- A backup path that does not exist fails before any snapshot is created: `plakar: failed to create an importer for <path>: … no such file or directory`, exit 1.
+- `-job <name>` set on `backup` is usable as a filter by `ls` (including with `-latest`) and `prune`; several paths in one backup produce a single snapshot whose root is their common parent.
 - `backup` emits one `OK ✓` line for every parent directory of the backed-up paths, up to `/`: the number of `OK ✓` lines is not the number of files.
 - On its very first run, plakar prints a welcome message about its daily security update check (disable with `plakar -disable-security-check`). The parser must ignore unknown lines, and the app may want to run that check itself rather than relying on output.
 - The `plakar ui` integration described in §10 works as specified.
 - The developer machine's default plakar configuration has no store and no plugin installed: development uses local `fs` stores; S3 testing requires `plakar pkg add s3` (which needs `plakar login`) followed by `plakar store add`.
+
+### End-to-end run without tray (2026-12-22)
+
+`plakar-desktop run -no-tray` was run in an isolated XDG environment (plakar configuration, state and runtime directories in a temporary folder) with two jobs: a valid `fs` store with an every-minute schedule, and a store whose location does not exist. Observed: single-instance enforcement, `backup-now` through the socket, `status` output, failure mapped to "Store unreachable" (exit 66), catch-up at the end of the grace delay then on-time scheduled runs, per-run logs, clean shutdown on SIGTERM (socket removed). The session bus had no notification daemon, so notifications were only logged.
 
 ### Tray and notifications (target desktop: GNOME)
 
@@ -280,7 +295,9 @@ Pending. GNOME does not show StatusNotifierItem icons natively: the "AppIndicato
 ## 14. Open questions
 
 1. Jobs based on `paths` (app config) or on plakar `sources` (`plakar source add`)? Sources maximize CLI compatibility, but how they are used with `backup` needs to be verified.
-2. Identifying a job's snapshots: dedicated tags (`-tag plakar-desktop:home`) or `-job home` / `-name` (cleaner, to be verified with `ls` / `prune -group-by`).
-3. History format: is JSONL enough for the prototype, or SQLite from the start?
+2. ~~Identifying a job's snapshots~~ — resolved: `-job <job name>`, verified with `ls` and `prune`.
+3. ~~History format~~ — resolved: JSONL for the prototype.
 4. Should store options be exposed in the prototype (generic key=value editing through `plakar store set`)?
-5. Behavior when `plakar` is not found or its version is < 1.1.8: blocking error or degraded mode?
+5. ~~Behavior when `plakar` is missing or too old~~ — resolved: degraded mode; the app keeps running and shows a critical notification (missing binary) or a warning (version older than v1.1.8).
+6. "Until tomorrow" pause currently ends at midnight; should it end at a configurable morning time instead?
+7. `plakar ui` processes are only stopped when the app exits; is an inactivity timeout needed?

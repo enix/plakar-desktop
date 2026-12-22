@@ -35,14 +35,33 @@ plakar-desktop is a desktop application (tray icon, cron-like scheduler, notific
 - `plakar ui -no-spawn -addr 127.0.0.1:<port>` prints a URL containing a `plakar_token`; its HTTP API is undocumented and must not be relied on beyond opening the URL and `POST /api/quit`.
 - References: [plakar repository](https://github.com/PlakarKorp/plakar), [documentation](https://www.plakar.io/docs/), [scheduling guide](https://www.plakar.io/docs/community/v1.1.0/guides/setup-scheduler-daily-backups/).
 
-## Tech stack (planned)
+## Code layout
 
-- Language: Go, single binary `plakar-desktop`, single process (tray + scheduler).
-- Planned layout: `cmd/plakar-desktop` and `internal/{config,plakarcli,scheduler,runner,state,status,tray,notify,uimanager}` — see section 4 of the prototype spec.
-- Candidate libraries (to be validated by spikes): `fyne.io/systray`, `github.com/robfig/cron/v3`, `github.com/esiqveland/notify` or `github.com/gen2brain/beeep`, `gopkg.in/yaml.v3`.
+Go module `github.com/enix/plakar-desktop`, single binary, single process (tray + scheduler).
+
+| Path | Role |
+|---|---|
+| `cmd/plakar-desktop` | entry point and subcommands (`run`, `status`, `backup-now`, `reload`, `install-autostart`, `version`) |
+| `internal/app` | wires everything; implements the tray controller, the IPC handler and runner events; notification rules |
+| `internal/config` | `config.yml` loading, defaults and validation (cron parsing, path expansion, `@store` normalization) |
+| `internal/plakarcli` | runs plakar without a TTY, parses text output, exit code messages, reads store names from `stores.yml` |
+| `internal/runner` | per-store serialized task queue, backup / retention (prune + maintenance) sequences, run logs |
+| `internal/scheduler` | 30 s polling scheduler with persisted marks, catch-up, grace delay after startup / resume |
+| `internal/state` | `history.jsonl`, `state.json` (marks, pause), run logs and rotation |
+| `internal/status` | per-job level computation and aggregation |
+| `internal/notify` | `org.freedesktop.Notifications` over D-Bus (logs only when unavailable) |
+| `internal/tray` | `fyne.io/systray` menu and generated PNG icons |
+| `internal/uimanager` | `plakar ui -no-spawn` processes and `xdg-open` |
+| `internal/ipc` | HTTP over the Unix socket `$XDG_RUNTIME_DIR/plakar-desktop.sock` |
+
+Dependencies: `fyne.io/systray`, `github.com/godbus/dbus/v5`, `github.com/robfig/cron/v3`, `gopkg.in/yaml.v3`. Keep the dependency list short; no cgo.
 
 ## Working on the code
 
-- No code exists yet; build, test and lint commands will be documented here once the Go module is created.
+- `make build` (outputs `bin/plakar-desktop`), `make test`, `make test-short` (skips integration tests), `make lint` (gofmt + go vet). Code must be gofmt-clean and pass `go vet` and the tests before committing.
+- Integration tests run the real `plakar` binary when it is in `PATH` (skipped otherwise), always on throwaway stores in `t.TempDir()` with an isolated `-cachedir`.
+- Unit tests that need plakar behavior use a fake `plakar` shell script (see `internal/plakarcli` and `internal/runner` tests).
+- To try the whole app without touching the real user configuration, point `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` to a temporary directory (plakar honors `XDG_CONFIG_HOME` too), create a store there with `plakar store add`, and use `plakar-desktop run -no-tray`.
+- The tray cannot be tested headless: tray changes must be validated on a real desktop session (GNOME needs the AppIndicator extension).
 - Never run destructive plakar commands (`rm -apply`, `prune -apply`, `maintenance`) against a real user store while developing or testing; use a throwaway local store (e.g. `plakar at /tmp/test-store create`).
 - Never commit secrets (passphrases, S3 keys, `stores.yml` contents, tokens).

@@ -1,0 +1,286 @@
+// Package config loads and validates the plakar-desktop configuration file.
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/robfig/cron/v3"
+	"gopkg.in/yaml.v3"
+)
+
+// CurrentVersion is the configuration format version understood by this build.
+const CurrentVersion = 1
+
+// DefaultStaleAfter is used when notifications.stale_after is not set.
+const DefaultStaleAfter = 72 * time.Hour
+
+// Config is the root of config.yml.
+type Config struct {
+	Version       int           `yaml:"version"`
+	Plakar        Plakar        `yaml:"plakar"`
+	Notifications Notifications `yaml:"notifications"`
+	Jobs          []Job         `yaml:"jobs"`
+}
+
+// Plakar holds how the plakar binary is invoked.
+type Plakar struct {
+	// Binary is a path or a name looked up in PATH.
+	Binary string `yaml:"binary"`
+	// ExtraArgs are global options passed before "at" on every command.
+	ExtraArgs []string `yaml:"extra_args"`
+}
+
+// Notifications holds desktop notification preferences.
+type Notifications struct {
+	OnSuccess  bool          `yaml:"on_success"`
+	OnFailure  *bool         `yaml:"on_failure"`
+	StaleAfter time.Duration `yaml:"stale_after"`
+}
+
+// NotifyOnFailure reports whether failures trigger a notification (default true).
+func (n Notifications) NotifyOnFailure() bool {
+	return n.OnFailure == nil || *n.OnFailure
+}
+
+// Job is a scheduled backup of a set of paths to a plakar store.
+type Job struct {
+	Name       string     `yaml:"name"`
+	Store      string     `yaml:"store"`
+	Paths      []string   `yaml:"paths"`
+	Ignore     []string   `yaml:"ignore"`
+	IgnoreFile string     `yaml:"ignore_file"`
+	Tags       []string   `yaml:"tags"`
+	Schedule   string     `yaml:"schedule"`
+	CatchUp    *bool      `yaml:"catch_up"`
+	Check      bool       `yaml:"check"`
+	Retention  *Retention `yaml:"retention"`
+
+	// Parsed schedules, filled by Validate.
+	BackupSchedule    cron.Schedule `yaml:"-"`
+	RetentionSchedule cron.Schedule `yaml:"-"`
+}
+
+// Retention applies a named plakar policy to the job's snapshots on a schedule.
+type Retention struct {
+	Policy   string `yaml:"policy"`
+	Schedule string `yaml:"schedule"`
+}
+
+// CatchUpEnabled reports whether missed runs are caught up (default true).
+func (j Job) CatchUpEnabled() bool {
+	return j.CatchUp == nil || *j.CatchUp
+}
+
+// DefaultPath returns the default location of config.yml.
+func DefaultPath() (string, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "plakar-desktop", "config.yml"), nil
+}
+
+// Load reads and validates the configuration at path.
+func Load(path string) (*Config, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(data)
+}
+
+// Parse decodes and validates a configuration document.
+func Parse(data []byte) (*Config, error) {
+	var cfg Config
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+var jobNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
+
+// Validate applies defaults, normalizes values and checks the configuration.
+func (c *Config) Validate() error {
+	if c.Version == 0 {
+		c.Version = CurrentVersion
+	}
+	if c.Version != CurrentVersion {
+		return fmt.Errorf("unsupported config version %d (expected %d)", c.Version, CurrentVersion)
+	}
+	if c.Plakar.Binary == "" {
+		c.Plakar.Binary = "plakar"
+	}
+	if c.Notifications.StaleAfter == 0 {
+		c.Notifications.StaleAfter = DefaultStaleAfter
+	}
+	if c.Notifications.StaleAfter < 0 {
+		return errors.New("notifications.stale_after must be positive")
+	}
+
+	var errs []error
+	seen := map[string]bool{}
+	for i := range c.Jobs {
+		j := &c.Jobs[i]
+		if err := j.validate(); err != nil {
+			errs = append(errs, fmt.Errorf("job #%d (%s): %w", i+1, j.Name, err))
+			continue
+		}
+		if seen[j.Name] {
+			errs = append(errs, fmt.Errorf("job #%d: duplicate name %q", i+1, j.Name))
+		}
+		seen[j.Name] = true
+	}
+	return errors.Join(errs...)
+}
+
+func (j *Job) validate() error {
+	if !jobNameRe.MatchString(j.Name) {
+		return errors.New("name must be non-empty and contain only letters, digits, '.', '_' or '-'")
+	}
+	j.Store = NormalizeStore(j.Store)
+	if j.Store == "" {
+		return errors.New("store is required (name of a store from `plakar store add`)")
+	}
+	if len(j.Paths) == 0 {
+		return errors.New("at least one path is required")
+	}
+	for i, p := range j.Paths {
+		ep, err := ExpandPath(p)
+		if err != nil {
+			return err
+		}
+		j.Paths[i] = ep
+	}
+	if j.IgnoreFile != "" {
+		ep, err := ExpandPath(j.IgnoreFile)
+		if err != nil {
+			return err
+		}
+		j.IgnoreFile = ep
+	}
+	for _, t := range j.Tags {
+		if t == "" || strings.Contains(t, ",") {
+			return fmt.Errorf("invalid tag %q", t)
+		}
+	}
+	if j.Schedule == "" {
+		return errors.New("schedule is required (5-field cron expression)")
+	}
+	s, err := cronParser.Parse(j.Schedule)
+	if err != nil {
+		return fmt.Errorf("invalid schedule %q: %w", j.Schedule, err)
+	}
+	j.BackupSchedule = s
+	if j.Retention != nil {
+		if j.Retention.Policy == "" {
+			return errors.New("retention.policy is required")
+		}
+		if j.Retention.Schedule == "" {
+			return errors.New("retention.schedule is required")
+		}
+		rs, err := cronParser.Parse(j.Retention.Schedule)
+		if err != nil {
+			return fmt.Errorf("invalid retention schedule %q: %w", j.Retention.Schedule, err)
+		}
+		j.RetentionSchedule = rs
+	}
+	return nil
+}
+
+// NormalizeStore turns "name" or "@name" into "@name".
+func NormalizeStore(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	return "@" + strings.TrimPrefix(s, "@")
+}
+
+// ExpandPath expands a leading "~" and requires an absolute result.
+func ExpandPath(p string) (string, error) {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		p = filepath.Join(home, strings.TrimPrefix(p, "~"))
+	}
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("path %q must be absolute or start with ~/", p)
+	}
+	return filepath.Clean(p), nil
+}
+
+// Job returns the job with the given name.
+func (c *Config) Job(name string) (*Job, bool) {
+	for i := range c.Jobs {
+		if c.Jobs[i].Name == name {
+			return &c.Jobs[i], true
+		}
+	}
+	return nil, false
+}
+
+// Example is written when no configuration file exists yet.
+const Example = `# plakar-desktop configuration.
+# Stores are configured with the plakar CLI (plakar store add ...) and referenced here by name.
+version: 1
+
+plakar:
+  binary: plakar          # path or name in PATH
+  extra_args: []          # global options passed to every plakar command
+
+notifications:
+  on_success: false
+  on_failure: true
+  stale_after: 72h        # warn when no backup succeeded within this duration
+
+jobs: []
+# jobs:
+#   - name: home
+#     store: "@mystore"           # a store defined with: plakar store add mystore ...
+#     paths:
+#       - ~/Documents
+#     ignore:
+#       - node_modules/
+#       - .cache/
+#     tags: [laptop]
+#     schedule: "0 * * * *"       # 5-field cron, local time
+#     catch_up: true              # run missed backups at startup / resume
+#     check: false
+#     retention:
+#       policy: weekly            # see: plakar policy show
+#       schedule: "30 12 * * 0"
+`
+
+// WriteExample creates path with the example configuration if it does not exist.
+func WriteExample(path string) (bool, error) {
+	if _, err := os.Stat(path); err == nil {
+		return false, nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return false, err
+	}
+	if err := os.WriteFile(path, []byte(Example), 0o600); err != nil {
+		return false, err
+	}
+	return true, nil
+}

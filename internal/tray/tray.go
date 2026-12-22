@@ -1,0 +1,188 @@
+// Package tray renders the system tray icon and menu (StatusNotifierItem on Linux).
+package tray
+
+import (
+	"fmt"
+	"sync"
+	"time"
+
+	"fyne.io/systray"
+
+	"github.com/enix/plakar-desktop/internal/status"
+)
+
+// Controller is implemented by the application; menu actions call it.
+type Controller interface {
+	Summary() status.Summary
+	Stores() []string
+	BackupNow(job string) // "" means all jobs
+	PauseFor(d time.Duration)
+	PauseUntilTomorrow()
+	Resume()
+	Browse(store string)
+	OpenLastLog()
+	Reload()
+	OpenConfigDir()
+	Quit()
+}
+
+// Tray owns the systray menu. All methods must be called after systray is ready.
+type Tray struct {
+	ctl Controller
+
+	mu      sync.Mutex
+	stop    chan struct{}
+	header  *systray.MenuItem
+	pause   *systray.MenuItem
+	resume  *systray.MenuItem
+	jobRows map[string]*systray.MenuItem
+}
+
+// New creates a tray bound to a controller.
+func New(ctl Controller) *Tray {
+	return &Tray{ctl: ctl}
+}
+
+// Build (re)creates the whole menu, e.g. after a configuration reload.
+func (t *Tray) Build() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.stop != nil {
+		close(t.stop)
+	}
+	t.stop = make(chan struct{})
+	systray.ResetMenu()
+	systray.SetTitle("plakar-desktop")
+
+	sum := t.ctl.Summary()
+
+	t.header = systray.AddMenuItem("", "")
+	t.header.Disable()
+	systray.AddSeparator()
+
+	backup := systray.AddMenuItem("Back up now", "Start a backup immediately")
+	if len(sum.Jobs) == 0 {
+		backup.Disable()
+	} else {
+		t.on(backup.AddSubMenuItem("All jobs", ""), func() { t.ctl.BackupNow("") })
+		for _, j := range sum.Jobs {
+			name := j.Name
+			t.on(backup.AddSubMenuItem(name, "Back up "+name+" to "+j.Store), func() { t.ctl.BackupNow(name) })
+		}
+	}
+
+	t.pause = systray.AddMenuItem("Pause", "Pause scheduled backups")
+	t.on(t.pause.AddSubMenuItem("For 1 hour", ""), func() { t.ctl.PauseFor(time.Hour) })
+	t.on(t.pause.AddSubMenuItem("Until tomorrow", ""), t.ctl.PauseUntilTomorrow)
+	t.on(t.pause.AddSubMenuItem("Indefinitely", ""), func() { t.ctl.PauseFor(0) })
+	t.resume = systray.AddMenuItem("Resume", "Resume scheduled backups")
+	t.on(t.resume, t.ctl.Resume)
+
+	browse := systray.AddMenuItem("Browse snapshots", "Open plakar's web UI for a store")
+	stores := t.ctl.Stores()
+	if len(stores) == 0 {
+		browse.Disable()
+	}
+	for _, s := range stores {
+		store := s
+		t.on(browse.AddSubMenuItem(store, ""), func() { t.ctl.Browse(store) })
+	}
+	systray.AddSeparator()
+
+	jobs := systray.AddMenuItem("Jobs", "Status of each job")
+	t.jobRows = map[string]*systray.MenuItem{}
+	if len(sum.Jobs) == 0 {
+		jobs.SetTitle("Jobs (none configured)")
+		jobs.Disable()
+	}
+	for _, j := range sum.Jobs {
+		row := jobs.AddSubMenuItem(j.Name, "")
+		row.Disable()
+		t.jobRows[j.Name] = row
+	}
+	t.on(systray.AddMenuItem("Last log", "Open the log of the last run"), t.ctl.OpenLastLog)
+	t.on(systray.AddMenuItem("Reload configuration", ""), t.ctl.Reload)
+	t.on(systray.AddMenuItem("Open configuration folder", ""), t.ctl.OpenConfigDir)
+	systray.AddSeparator()
+	t.on(systray.AddMenuItem("Quit", "Quit plakar-desktop"), t.ctl.Quit)
+
+	t.refreshLocked(sum)
+}
+
+// on runs fn for each click until the menu is rebuilt.
+func (t *Tray) on(item *systray.MenuItem, fn func()) {
+	stop := t.stop
+	go func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-item.ClickedCh:
+				fn()
+			}
+		}
+	}()
+}
+
+// Refresh updates the icon, tooltip and status lines.
+func (t *Tray) Refresh() {
+	sum := t.ctl.Summary()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.refreshLocked(sum)
+}
+
+func (t *Tray) refreshLocked(sum status.Summary) {
+	if t.header == nil {
+		return
+	}
+	systray.SetIcon(Icon(sum.Level, sum.Running))
+	head := HeaderText(sum)
+	t.header.SetTitle(head)
+	systray.SetTooltip("plakar-desktop — " + head)
+
+	if sum.Paused {
+		t.pause.Hide()
+		t.resume.Show()
+	} else {
+		t.pause.Show()
+		t.resume.Hide()
+	}
+	for _, j := range sum.Jobs {
+		if row, ok := t.jobRows[j.Name]; ok {
+			row.SetTitle(JobText(j, sum.At))
+		}
+	}
+}
+
+// HeaderText is the first line of the menu.
+func HeaderText(sum status.Summary) string {
+	switch {
+	case len(sum.Jobs) == 0:
+		return "No backup job configured"
+	case sum.Running:
+		return "Backup in progress…"
+	}
+	prefix := ""
+	switch sum.Level {
+	case status.Failure:
+		prefix = "Last backup failed — "
+	case status.Stale:
+		prefix = "Backups overdue — "
+	case status.Paused:
+		prefix = "Paused — "
+	}
+	if sum.Latest == nil {
+		return prefix + "No successful backup yet"
+	}
+	return fmt.Sprintf("%sLast backup: %s (%s → %s)", prefix, status.Ago(sum.Latest.LastSuccess, sum.At), sum.Latest.Name, sum.Latest.Store)
+}
+
+// JobText is the status line of a job in the Jobs submenu.
+func JobText(j status.Job, now time.Time) string {
+	state := j.Level.String()
+	if j.Running {
+		state = "running"
+	}
+	return fmt.Sprintf("%s: %s, last success %s — next %s", j.Name, state, status.Ago(j.LastSuccess, now), status.When(j.Next, now))
+}

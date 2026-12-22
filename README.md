@@ -4,7 +4,7 @@ A desktop application (tray icon, scheduling, notifications) for using [plakar](
 
 ## Status
 
-Early prototype stage: the specification is written, the implementation has not started yet. See the [prototype spec](docs/specs/prototype.md).
+Prototype: implemented for Linux, being validated on desktops. See the [prototype spec](docs/specs/prototype.md).
 
 ## How it works (prototype)
 
@@ -17,6 +17,53 @@ Early prototype stage: the specification is written, the implementation has not 
 
 - Linux desktop with a StatusNotifierItem-compatible tray (KDE, or GNOME with the AppIndicator extension)
 - plakar ≥ v1.1.8 in `PATH`, with the required backend plugins installed
+
+## Build
+
+Requires Go (see `go.mod` for the version).
+
+```sh
+make build        # produces bin/plakar-desktop
+make test         # unit tests + integration tests against the real plakar binary, if installed
+make lint
+```
+
+## Usage
+
+1. Configure a store with the plakar CLI, including a way to get its passphrase without a prompt (`passphrase_cmd`, `passphrase`, or `PLAKAR_PASSPHRASE` in the session environment):
+
+   ```sh
+   plakar store add mystore location=fs:///mnt/backup passphrase_cmd="secret-tool lookup plakar mystore"
+   plakar at @mystore create
+   ```
+
+2. Start the application once to create an example configuration, then edit `~/.config/plakar-desktop/config.yml`:
+
+   ```yaml
+   version: 1
+   notifications:
+     stale_after: 72h
+   jobs:
+     - name: home
+       store: "@mystore"
+       paths: [~/Documents]
+       ignore: [node_modules/, .cache/]
+       schedule: "0 * * * *"
+       retention:
+         policy: weekly          # created with: plakar policy add weekly; plakar policy set weekly ...
+         schedule: "30 12 * * 0"
+   ```
+
+3. Run it and use the tray menu ("Reload configuration" after editing the file):
+
+   ```sh
+   bin/plakar-desktop run              # tray + scheduler
+   bin/plakar-desktop install-autostart
+   bin/plakar-desktop status           # from another terminal
+   bin/plakar-desktop backup-now home
+   ```
+
+On GNOME, the tray icon requires the "AppIndicator and KStatusNotifierItem Support" extension. `run -no-tray` runs the scheduler and notifications without an icon.
 
 ## Documentation
 

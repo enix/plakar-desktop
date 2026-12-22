@@ -1,0 +1,178 @@
+package scheduler
+
+import (
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/runner"
+	"github.com/enix/plakar-desktop/internal/state"
+)
+
+type fakeRunner struct {
+	tasks []runner.Task
+	busy  bool
+}
+
+func (f *fakeRunner) Enqueue(t runner.Task) bool {
+	if f.busy {
+		return false
+	}
+	f.tasks = append(f.tasks, t)
+	return true
+}
+
+func newSched(t *testing.T, cfgYAML string) (*Scheduler, *fakeRunner, *state.Store, []config.Job) {
+	t.Helper()
+	cfg, err := config.Parse([]byte(cfgYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr := &fakeRunner{}
+	s := New(st, fr, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s.SetJobs(cfg.Jobs)
+	return s, fr, st, cfg.Jobs
+}
+
+const hourly = `
+jobs:
+  - name: home
+    store: s
+    paths: [/x]
+    schedule: "0 * * * *"
+`
+
+var t0 = time.Date(2026, 12, 22, 10, 30, 0, 0, time.Local)
+
+// run simulates the app running continuously from "from" to "to", polling every tick.
+func run(s *Scheduler, from, to time.Time) {
+	for now := from; !now.After(to); now = now.Add(s.Tick) {
+		s.Poll(now)
+	}
+	s.Poll(to)
+}
+
+func TestNewJobWaitsForSchedule(t *testing.T) {
+	s, fr, _, _ := newSched(t, hourly)
+	s.Start(t0)
+	run(s, t0, t0.Add(29*time.Minute)) // until 10:59
+	if len(fr.tasks) != 0 {
+		t.Fatalf("new job ran immediately: %+v", fr.tasks)
+	}
+	run(s, t0.Add(29*time.Minute), time.Date(2026, 12, 22, 11, 0, 10, 0, time.Local))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerSchedule || fr.tasks[0].Kind != state.KindBackup {
+		t.Fatalf("expected one scheduled backup, got %+v", fr.tasks)
+	}
+	// Same occurrence is not triggered twice.
+	run(s, time.Date(2026, 12, 22, 11, 0, 10, 0, time.Local), time.Date(2026, 12, 22, 11, 5, 0, 0, time.Local))
+	if len(fr.tasks) != 1 {
+		t.Fatalf("triggered twice: %+v", fr.tasks)
+	}
+}
+
+func TestCatchUpAfterDowntime(t *testing.T) {
+	s, fr, st, _ := newSched(t, hourly)
+	// Last scheduled yesterday; app starts now.
+	if err := st.SetMark("home/backup", t0.Add(-24*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	s.Start(t0)
+	run(s, t0, t0.Add(90*time.Second)) // within grace
+	if len(fr.tasks) != 0 {
+		t.Fatal("ran during grace period")
+	}
+	run(s, t0.Add(90*time.Second), t0.Add(2*time.Minute+time.Second))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerCatchUp {
+		t.Fatalf("expected one catch-up, got %+v", fr.tasks)
+	}
+	// Only once, not once per missed occurrence.
+	run(s, t0.Add(2*time.Minute+time.Second), t0.Add(10*time.Minute))
+	if len(fr.tasks) != 1 {
+		t.Fatalf("caught up more than once: %+v", fr.tasks)
+	}
+}
+
+func TestCatchUpDisabled(t *testing.T) {
+	s, fr, st, _ := newSched(t, `
+jobs:
+  - name: home
+    store: s
+    paths: [/x]
+    schedule: "0 * * * *"
+    catch_up: false
+`)
+	_ = st.SetMark("home/backup", t0.Add(-24*time.Hour))
+	s.Start(t0)
+	run(s, t0, t0.Add(5*time.Minute))
+	if len(fr.tasks) != 0 {
+		t.Fatalf("missed run should be skipped: %+v", fr.tasks)
+	}
+	run(s, t0.Add(5*time.Minute), time.Date(2026, 12, 22, 11, 0, 5, 0, time.Local))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerSchedule {
+		t.Fatalf("next occurrence should run: %+v", fr.tasks)
+	}
+}
+
+func TestResumeFromSleepGrace(t *testing.T) {
+	s, fr, _, _ := newSched(t, hourly)
+	s.Start(t0)
+	run(s, t0, t0.Add(3*time.Minute))
+	// Machine sleeps from 10:33 to 12:15: a tick gap, then grace applies.
+	wake := time.Date(2026, 12, 22, 12, 15, 0, 0, time.Local)
+	s.Poll(wake)
+	if len(fr.tasks) != 0 {
+		t.Fatal("ran right after resume")
+	}
+	run(s, wake, wake.Add(2*time.Minute+time.Second))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerCatchUp {
+		t.Fatalf("expected catch-up after resume, got %+v", fr.tasks)
+	}
+}
+
+func TestPause(t *testing.T) {
+	s, fr, st, _ := newSched(t, hourly)
+	s.Start(t0)
+	_ = st.SetPausedUntil(time.Date(2026, 12, 22, 13, 0, 0, 0, time.Local))
+	resume := time.Date(2026, 12, 22, 12, 30, 0, 0, time.Local)
+	run(s, t0, resume)
+	if len(fr.tasks) != 0 {
+		t.Fatalf("ran while paused: %+v", fr.tasks)
+	}
+	_ = st.SetPausedUntil(time.Time{})
+	s.Poll(resume.Add(10 * time.Second))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerCatchUp {
+		t.Fatalf("expected catch-up after pause, got %+v", fr.tasks)
+	}
+}
+
+func TestRetentionScheduled(t *testing.T) {
+	s, fr, _, _ := newSched(t, `
+jobs:
+  - name: home
+    store: s
+    paths: [/x]
+    schedule: "0 0 1 1 *"
+    retention:
+      policy: weekly
+      schedule: "0 11 * * *"
+`)
+	s.Start(t0)
+	run(s, t0, time.Date(2026, 12, 22, 11, 0, 5, 0, time.Local))
+	if len(fr.tasks) != 1 || fr.tasks[0].Kind != state.KindRetention {
+		t.Fatalf("expected retention task, got %+v", fr.tasks)
+	}
+}
+
+func TestNext(t *testing.T) {
+	s, _, st, jobs := newSched(t, hourly)
+	_ = st.SetMark("home/backup", t0)
+	if got := s.Next(jobs[0], state.KindBackup, t0); !got.Equal(time.Date(2026, 12, 22, 11, 0, 0, 0, time.Local)) {
+		t.Errorf("Next = %v", got)
+	}
+}

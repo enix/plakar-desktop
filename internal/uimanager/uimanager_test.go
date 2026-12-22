@@ -1,0 +1,71 @@
+package uimanager
+
+import (
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/enix/plakar-desktop/internal/plakarcli"
+)
+
+// TestIntegrationEnsure starts the real `plakar ui` on a throwaway store.
+func TestIntegrationEnsure(t *testing.T) {
+	if testing.Short() {
+		t.Skip("short mode")
+	}
+	bin, err := exec.LookPath("plakar")
+	if err != nil {
+		t.Skip("plakar not installed")
+	}
+	dir := t.TempDir()
+	store := filepath.Join(dir, "store")
+	t.Setenv("PLAKAR_PASSPHRASE", "integration-test")
+	client := &plakarcli.Client{Binary: bin, ExtraArgs: []string{"-cachedir", filepath.Join(dir, "cache")}}
+	if res, _ := client.Run(t.Context(), client.Args(store, "create"), nil, nil); !res.OK() {
+		t.Fatalf("create: %+v", res)
+	}
+	m := New(client, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer m.StopAll()
+
+	url, err := m.ensure(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.Contains(url, "plakar_token=") {
+		t.Fatalf("unexpected url %q", url)
+	}
+	again, err := m.ensure(store)
+	if err != nil || again != url {
+		t.Errorf("process not reused: %q vs %q (%v)", again, url, err)
+	}
+
+	token := url[strings.Index(url, "plakar_token=")+len("plakar_token="):]
+	base := url[:strings.Index(url, "?")]
+	req, _ := http.NewRequest("GET", base+"/api/info", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("api/info: %s", resp.Status)
+	}
+}
+
+func TestEnsureFailure(t *testing.T) {
+	if _, err := exec.LookPath("plakar"); err != nil {
+		t.Skip("plakar not installed")
+	}
+	dir := t.TempDir()
+	os.Unsetenv("PLAKAR_PASSPHRASE")
+	m := New(&plakarcli.Client{Binary: "plakar", ExtraArgs: []string{"-cachedir", filepath.Join(dir, "cache")}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if _, err := m.ensure(filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "Store unreachable") {
+		t.Errorf("expected a store unreachable error, got %v", err)
+	}
+}

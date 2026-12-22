@@ -1,0 +1,504 @@
+// Package app wires configuration, scheduler, runner, notifications, plakar UI and tray.
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/ipc"
+	"github.com/enix/plakar-desktop/internal/notify"
+	"github.com/enix/plakar-desktop/internal/plakarcli"
+	"github.com/enix/plakar-desktop/internal/runner"
+	"github.com/enix/plakar-desktop/internal/scheduler"
+	"github.com/enix/plakar-desktop/internal/state"
+	"github.com/enix/plakar-desktop/internal/status"
+	"github.com/enix/plakar-desktop/internal/uimanager"
+)
+
+// AppName is used for notifications and the autostart entry.
+const AppName = "plakar-desktop"
+
+// Refresher is the tray (or nothing, in headless mode).
+type Refresher interface {
+	Build()
+	Refresh()
+}
+
+// Options configure the application.
+type Options struct {
+	ConfigPath string
+	StateDir   string
+	SocketPath string
+	Log        *slog.Logger
+	// OnQuit is called when the user asks to quit.
+	OnQuit func()
+}
+
+// App is the running application.
+type App struct {
+	opts Options
+	log  *slog.Logger
+
+	state    *state.Store
+	runner   *runner.Runner
+	sched    *scheduler.Scheduler
+	notifier *notify.Notifier
+	ui       *uimanager.Manager
+	ipc      *ipc.Server
+
+	mu            sync.Mutex
+	cfg           *config.Config
+	stores        []string
+	tray          Refresher
+	lastStatus    map[string]state.Status // last backup outcome per job
+	staleNotified map[string]time.Time
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// New opens the state and loads the configuration (writing an example if none exists).
+func New(opts Options) (*App, error) {
+	st, err := state.Open(opts.StateDir)
+	if err != nil {
+		return nil, fmt.Errorf("open state: %w", err)
+	}
+	a := &App{
+		opts:          opts,
+		log:           opts.Log,
+		state:         st,
+		notifier:      notify.New(AppName, opts.Log),
+		lastStatus:    map[string]state.Status{},
+		staleNotified: map[string]time.Time{},
+	}
+	if created, err := config.WriteExample(opts.ConfigPath); err != nil {
+		a.log.Warn("cannot write example configuration", "err", err)
+	} else if created {
+		a.log.Info("example configuration written", "path", opts.ConfigPath)
+	}
+	cfg, err := config.Load(opts.ConfigPath)
+	if err != nil {
+		a.log.Error("invalid configuration", "path", opts.ConfigPath, "err", err)
+		a.notifyConfigError(err)
+		cfg = &config.Config{}
+		_ = cfg.Validate()
+	}
+	a.cfg = cfg
+	client := clientFor(cfg)
+	a.runner = runner.New(client, st, a, opts.Log)
+	a.sched = scheduler.New(st, a.runner, opts.Log)
+	a.ui = uimanager.New(client, opts.Log)
+	a.applyConfig(cfg)
+	for _, j := range cfg.Jobs {
+		if r, ok := st.Last(j.Name, state.KindBackup); ok {
+			a.lastStatus[j.Name] = r.Status
+		}
+	}
+	return a, nil
+}
+
+func clientFor(cfg *config.Config) *plakarcli.Client {
+	return &plakarcli.Client{Binary: cfg.Plakar.Binary, ExtraArgs: cfg.Plakar.ExtraArgs}
+}
+
+// AttachTray sets the tray to refresh; call before Start.
+func (a *App) AttachTray(t Refresher) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.tray = t
+}
+
+// Start launches the IPC server, the scheduler and background checks.
+func (a *App) Start() error {
+	srv, err := ipc.Listen(a.opts.SocketPath, a)
+	if err != nil {
+		return err
+	}
+	a.ipc = srv
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel = cancel
+
+	if err := a.state.RotateLogs(50, 30*24*time.Hour); err != nil {
+		a.log.Warn("log rotation", "err", err)
+	}
+	a.wg.Add(3)
+	go func() { defer a.wg.Done(); a.sched.Run(ctx) }()
+	go func() { defer a.wg.Done(); a.checkPlakar(ctx) }()
+	go func() { defer a.wg.Done(); a.loop(ctx) }()
+	return nil
+}
+
+// Stop cancels running operations and releases resources.
+func (a *App) Stop() {
+	if a.cancel != nil {
+		a.cancel()
+	}
+	a.runner.Close()
+	a.wg.Wait()
+	a.ui.StopAll()
+	if a.ipc != nil {
+		a.ipc.Close()
+	}
+	a.notifier.Close()
+}
+
+func (a *App) loop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.checkStale()
+			a.refresh()
+		}
+	}
+}
+
+// checkPlakar verifies the plakar binary and seeds the last success of jobs without
+// history from the snapshots present in their store.
+func (a *App) checkPlakar(ctx context.Context) {
+	a.mu.Lock()
+	cfg := a.cfg
+	a.mu.Unlock()
+	client := clientFor(cfg)
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	v, err := client.Version(cctx)
+	cancel()
+	if err != nil {
+		a.notifier.Send(notify.Notification{
+			Summary: "plakar not available",
+			Body:    fmt.Sprintf("Cannot run %q: %v", client.BinaryPath(), err),
+			Icon:    "dialog-error",
+			Urgency: notify.UrgencyCritical,
+		})
+		return
+	}
+	a.log.Info("plakar found", "version", v)
+	if !plakarcli.VersionAtLeast(v, plakarcli.MinVersion) {
+		a.notifier.Send(notify.Notification{
+			Summary: "plakar is too old",
+			Body:    fmt.Sprintf("plakar %s is installed, %s or newer is required.", v, plakarcli.MinVersion),
+			Icon:    "dialog-warning",
+			Urgency: notify.UrgencyNormal,
+		})
+	}
+	for _, j := range cfg.Jobs {
+		if _, ok := a.state.Last(j.Name, state.KindBackup); ok {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		snap, err := client.LatestSnapshot(cctx, j.Store, j.Name)
+		cancel()
+		if err != nil {
+			a.log.Warn("cannot read latest snapshot", "job", j.Name, "store", j.Store, "err", err)
+			continue
+		}
+		if snap != nil {
+			a.log.Info("found existing snapshot", "job", j.Name, "snapshot", snap.ID, "time", snap.Time)
+			a.state.Seed(j.Name, snap.Time)
+		}
+	}
+	a.refresh()
+}
+
+func (a *App) refresh() {
+	a.mu.Lock()
+	t := a.tray
+	a.mu.Unlock()
+	if t != nil {
+		t.Refresh()
+	}
+}
+
+func (a *App) applyConfig(cfg *config.Config) {
+	client := clientFor(cfg)
+	a.runner.SetClient(client)
+	a.ui.SetClient(client)
+	a.sched.SetJobs(cfg.Jobs)
+
+	stores := a.plakarStores()
+	known := map[string]bool{}
+	for _, s := range stores {
+		known[s] = true
+	}
+	for _, j := range cfg.Jobs {
+		if !known[j.Store] {
+			a.log.Warn("job references a store missing from the plakar configuration", "job", j.Name, "store", j.Store)
+			stores = append(stores, j.Store)
+			known[j.Store] = true
+		}
+	}
+	a.mu.Lock()
+	a.cfg = cfg
+	a.stores = stores
+	a.mu.Unlock()
+}
+
+func (a *App) plakarStores() []string {
+	dir, err := plakarcli.ConfigDir()
+	if err != nil {
+		return nil
+	}
+	names, err := plakarcli.StoreNames(dir)
+	if err != nil {
+		a.log.Warn("cannot list plakar stores", "err", err)
+	}
+	return names
+}
+
+func (a *App) notifyConfigError(err error) {
+	a.notifier.Send(notify.Notification{
+		Summary:    "Invalid plakar-desktop configuration",
+		Body:       err.Error(),
+		Icon:       "dialog-error",
+		Urgency:    notify.UrgencyCritical,
+		ReplaceKey: "config",
+		Actions:    []notify.Action{{Key: "open", Label: "Open configuration", Invoke: func() { a.openPath(a.opts.ConfigPath) }}},
+	})
+}
+
+// ---- status ----
+
+// Summary implements tray.Controller and ipc.Handler.
+func (a *App) Summary() status.Summary {
+	a.mu.Lock()
+	cfg := a.cfg
+	a.mu.Unlock()
+	now := time.Now()
+	jobs := make([]status.Job, 0, len(cfg.Jobs))
+	for _, j := range cfg.Jobs {
+		js := status.Job{
+			Name:        j.Name,
+			Store:       j.Store,
+			Running:     a.runner.IsRunning(j.Name),
+			LastSuccess: a.state.LastSuccess(j.Name),
+			Next:        a.sched.Next(j, state.KindBackup, now),
+		}
+		if r, ok := a.state.Last(j.Name, state.KindBackup); ok {
+			js.LastRun = &r
+		}
+		js.Level = status.Compute(status.Input{
+			LastRun:     js.LastRun,
+			LastSuccess: js.LastSuccess,
+			StaleAfter:  cfg.Notifications.StaleAfter,
+			Now:         now,
+		})
+		jobs = append(jobs, js)
+	}
+	return status.Aggregate(jobs, now.Before(a.state.PausedUntil()), now)
+}
+
+// HasJob implements ipc.Handler.
+func (a *App) HasJob(name string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, ok := a.cfg.Job(name)
+	return ok
+}
+
+// Stores implements tray.Controller.
+func (a *App) Stores() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string(nil), a.stores...)
+}
+
+// ---- runner events ----
+
+// RunStarted implements runner.Events.
+func (a *App) RunStarted(state.Run) { a.refresh() }
+
+// RunFinished implements runner.Events.
+func (a *App) RunFinished(r state.Run) {
+	defer a.refresh()
+	a.mu.Lock()
+	cfg := a.cfg
+	prev := a.lastStatus[r.Job]
+	if r.Kind == state.KindBackup {
+		a.lastStatus[r.Job] = r.Status
+	}
+	a.mu.Unlock()
+
+	viewLog := []notify.Action{{Key: "log", Label: "View log", Invoke: func() { a.openPath(r.LogFile) }}}
+	what := "Backup"
+	if r.Kind == state.KindRetention {
+		what = "Retention"
+	}
+	switch {
+	case r.Status == state.StatusFailure:
+		if cfg.Notifications.NotifyOnFailure() {
+			a.notifier.Send(notify.Notification{
+				Summary:    fmt.Sprintf("%s failed: %s", what, r.Job),
+				Body:       r.Message,
+				Icon:       "dialog-error",
+				Urgency:    notify.UrgencyCritical,
+				ReplaceKey: "run/" + r.Job,
+				Actions:    viewLog,
+			})
+		}
+	case r.Kind == state.KindBackup && prev == state.StatusFailure:
+		a.notifier.Send(notify.Notification{
+			Summary:    "Backup restored: " + r.Job,
+			Body:       fmt.Sprintf("Backup to %s succeeded again (snapshot %s).", r.Store, r.SnapshotID),
+			Icon:       "emblem-ok-symbolic",
+			Urgency:    notify.UrgencyNormal,
+			ReplaceKey: "run/" + r.Job,
+		})
+	case r.Status == state.StatusWarning && prev != state.StatusWarning && cfg.Notifications.NotifyOnFailure():
+		a.notifier.Send(notify.Notification{
+			Summary:    "Backup completed with errors: " + r.Job,
+			Body:       r.Message + " (some files could not be read)",
+			Icon:       "dialog-warning",
+			Urgency:    notify.UrgencyNormal,
+			ReplaceKey: "run/" + r.Job,
+			Actions:    viewLog,
+		})
+	case r.Kind == state.KindBackup && cfg.Notifications.OnSuccess:
+		a.notifier.Send(notify.Notification{
+			Summary:    "Backup succeeded: " + r.Job,
+			Body:       fmt.Sprintf("Snapshot %s on %s (written: %s).", r.SnapshotID, r.Store, r.BytesOut),
+			Icon:       "emblem-ok-symbolic",
+			Urgency:    notify.UrgencyLow,
+			ReplaceKey: "run/" + r.Job,
+		})
+	}
+}
+
+func (a *App) checkStale() {
+	sum := a.Summary()
+	now := time.Now()
+	a.mu.Lock()
+	staleAfter := a.cfg.Notifications.StaleAfter
+	var toNotify []status.Job
+	for _, j := range sum.Jobs {
+		if j.Level != status.Stale {
+			delete(a.staleNotified, j.Name)
+			continue
+		}
+		if last, ok := a.staleNotified[j.Name]; ok && now.Sub(last) < 24*time.Hour {
+			continue
+		}
+		a.staleNotified[j.Name] = now
+		toNotify = append(toNotify, j)
+	}
+	a.mu.Unlock()
+	for _, j := range toNotify {
+		a.notifier.Send(notify.Notification{
+			Summary:    "Backup overdue: " + j.Name,
+			Body:       fmt.Sprintf("No successful backup to %s for more than %s (last: %s).", j.Store, staleAfter, status.Ago(j.LastSuccess, now)),
+			Icon:       "dialog-warning",
+			Urgency:    notify.UrgencyNormal,
+			ReplaceKey: "stale/" + j.Name,
+			Actions:    []notify.Action{{Key: "backup", Label: "Back up now", Invoke: func() { a.BackupNow(j.Name) }}},
+		})
+	}
+}
+
+// ---- actions ----
+
+// BackupNow implements tray.Controller and ipc.Handler.
+func (a *App) BackupNow(job string) {
+	a.mu.Lock()
+	jobs := a.cfg.Jobs
+	a.mu.Unlock()
+	for _, j := range jobs {
+		if job == "" || j.Name == job {
+			if !a.runner.Enqueue(runner.Task{Job: j, Kind: state.KindBackup, Trigger: state.TriggerManual}) {
+				a.log.Info("backup already queued or running", "job", j.Name)
+			}
+		}
+	}
+	a.refresh()
+}
+
+// PauseFor pauses scheduled runs for d (0 means indefinitely).
+func (a *App) PauseFor(d time.Duration) {
+	until := time.Now().Add(d)
+	if d == 0 {
+		until = time.Now().AddDate(100, 0, 0)
+	}
+	a.setPause(until)
+}
+
+// PauseUntilTomorrow pauses scheduled runs until midnight.
+func (a *App) PauseUntilTomorrow() {
+	y, m, d := time.Now().Date()
+	a.setPause(time.Date(y, m, d+1, 0, 0, 0, 0, time.Local))
+}
+
+// Resume ends a pause; missed runs are caught up for jobs with catch_up.
+func (a *App) Resume() { a.setPause(time.Time{}) }
+
+func (a *App) setPause(until time.Time) {
+	if err := a.state.SetPausedUntil(until); err != nil {
+		a.log.Error("cannot persist pause", "err", err)
+	}
+	a.log.Info("pause changed", "until", until)
+	a.refresh()
+}
+
+// Browse opens plakar's web UI for a store.
+func (a *App) Browse(store string) {
+	go func() {
+		if err := a.ui.Open(store); err != nil {
+			a.log.Error("cannot open plakar ui", "store", store, "err", err)
+			a.notifier.Send(notify.Notification{
+				Summary: "Cannot open snapshots of " + store,
+				Body:    err.Error(),
+				Icon:    "dialog-error",
+				Urgency: notify.UrgencyNormal,
+			})
+		}
+	}()
+}
+
+// OpenLastLog opens the log file of the most recent run.
+func (a *App) OpenLastLog() {
+	runs := a.state.Recent(1)
+	if len(runs) == 0 {
+		a.notifier.Send(notify.Notification{Summary: "No run yet", Body: "No backup has been run by plakar-desktop yet.", Urgency: notify.UrgencyLow})
+		return
+	}
+	a.openPath(runs[0].LogFile)
+}
+
+// Reload re-reads the configuration; on error the current one is kept.
+func (a *App) Reload() {
+	cfg, err := config.Load(a.opts.ConfigPath)
+	if err != nil {
+		a.log.Error("reload failed, keeping current configuration", "err", err)
+		a.notifyConfigError(err)
+		return
+	}
+	a.applyConfig(cfg)
+	a.log.Info("configuration reloaded", "jobs", len(cfg.Jobs))
+	a.mu.Lock()
+	t := a.tray
+	a.mu.Unlock()
+	if t != nil {
+		t.Build()
+	}
+}
+
+// OpenConfigDir opens the configuration folder.
+func (a *App) OpenConfigDir() { a.openPath(filepath.Dir(a.opts.ConfigPath)) }
+
+// Quit asks the application to exit.
+func (a *App) Quit() {
+	if a.opts.OnQuit != nil {
+		a.opts.OnQuit()
+	}
+}
+
+func (a *App) openPath(p string) {
+	if err := uimanager.OpenURL(p); err != nil {
+		a.log.Error("cannot open", "path", p, "err", err)
+	}
+}
