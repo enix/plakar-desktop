@@ -1,6 +1,6 @@
 # Spec — phase 1: job configuration UI
 
-- Status: implemented, pending desktop validation (page rendering, folder chooser, tray entries)
+- Status: implemented and validated on the COSMIC desktop (2026-12-22)
 - Date: 2026-12-22
 - Builds on: [prototype](prototype.md)
 
@@ -133,5 +133,5 @@ When the schedule of a job changes, or when a job is removed and added again, wh
 
 ## 7. Open questions
 
-1. Does the folder chooser portal work, including selecting several folders, on COSMIC and GNOME? To be validated on a real desktop; the client side is tested against a fake portal.
+1. Does the folder chooser portal work on GNOME? It is validated on COSMIC, including selecting several folders.
 2. Should the editor warn about folders that do not exist? Today the backup fails and is reported.

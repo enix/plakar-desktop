@@ -4,7 +4,7 @@ A desktop application (tray icon, scheduling, notifications) for using [plakar](
 
 ## Status
 
-Prototype: implemented for Linux, being validated on desktops. See the [prototype spec](docs/specs/prototype.md).
+Prototype for Linux with a job configuration UI (phase 1), validated on the COSMIC desktop; not tested on GNOME yet. See the [prototype](docs/specs/prototype.md) and [phase 1](docs/specs/phase1-job-ui.md) specs.
 
 ## How it works (prototype)
 
@@ -70,7 +70,7 @@ On GNOME, the tray icon requires the "AppIndicator and KStatusNotifierItem Suppo
 
 - Specifications live in [`docs/specs/`](docs/specs/):
   - [Prototype](docs/specs/prototype.md)
-  - [Phase 1: job configuration UI](docs/specs/phase1-job-ui.md) (pending desktop validation)
+  - [Phase 1: job configuration UI](docs/specs/phase1-job-ui.md)
 - Contributor and AI agent guidelines: [`AGENTS.md`](AGENTS.md)
 
 ## License

@@ -1,6 +1,6 @@
 # Spec — plakar-desktop prototype
 
-- Status: implemented (first iteration), pending desktop validation; followed by [phase 1](phase1-job-ui.md)
+- Status: implemented; tray validated on COSMIC, not tested on GNOME (see §13); followed by [phase 1](phase1-job-ui.md)
 - Date: 2026-12-22
 - Target: Linux (desktop / laptop), plakar CLI ≥ v1.1.8
 
@@ -307,9 +307,11 @@ Implications:
 
 `plakar-desktop run -no-tray` was run in an isolated XDG environment (plakar configuration, state and runtime directories in a temporary folder) with two jobs: a valid `fs` store with an every-minute schedule, and a store whose location does not exist. Observed: single-instance enforcement, `backup-now` through the socket, `status` output, failure mapped to "Store unreachable" (exit 66), catch-up at the end of the grace delay then on-time scheduled runs, per-run logs, clean shutdown on SIGTERM (socket removed). The session bus had no notification daemon, so notifications were only logged.
 
-### Tray and notifications (target desktop: GNOME)
+### Tray and notifications
 
-Pending. GNOME does not show StatusNotifierItem icons natively: the "AppIndicator and KStatusNotifierItem Support" extension (`appindicatorsupport@rgcjonas.gmail.com`, installed by default on Ubuntu) is required. To validate: icon display and dynamic icon updates with `fyne.io/systray`, menu behavior, desktop notifications with actions via `org.freedesktop.Notifications`, and the fallback when no StatusNotifierWatcher is available (notifications only, with a warning).
+COSMIC (2026-12-22): the tray menu entries work, validated by hand on a real session.
+
+GNOME: pending. GNOME does not show StatusNotifierItem icons natively: the "AppIndicator and KStatusNotifierItem Support" extension (`appindicatorsupport@rgcjonas.gmail.com`, installed by default on Ubuntu) is required. To validate: icon display and dynamic icon updates with `fyne.io/systray`, menu behavior, desktop notifications with actions via `org.freedesktop.Notifications`, and the fallback when no StatusNotifierWatcher is available (notifications only, with a warning).
 
 ## 14. Open questions
 
