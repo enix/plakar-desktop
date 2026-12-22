@@ -121,7 +121,7 @@ Rules:
 
 - `store` must reference an existing store from the plakar configuration; the app checks it on load (`plakar store show -json` or by reading `stores.yml`) and reports an error otherwise.
 - The file is reloaded on demand ("Reload configuration" menu entry) and when a change is detected (fsnotify, optional).
-- A plakar `source` (`plakar source add`) may be used instead of `paths` if the spike shows it is relevant (open question §13).
+- A plakar `source` (`plakar source add`) may be used instead of `paths` if the spike shows it is relevant (open question §14).
 
 ## 6. Running plakar commands
 
@@ -231,14 +231,53 @@ Quit
 
 | Step | Content | Done when |
 |---|---|---|
-| 0. Spikes | SNI tray on GNOME (AppIndicator extension) and KDE; D-Bus notifications; parsing of `backup`/`ls` text output on plakar 1.1.8; behavior without a TTY when the passphrase is missing | notes added to this spec |
+| 0. Spikes | SNI tray on GNOME (AppIndicator extension) and KDE; D-Bus notifications; parsing of `backup`/`ls` text output on plakar 1.1.8; behavior without a TTY when the passphrase is missing | notes added to §13 of this spec |
 | 1. Skeleton | Go module, `config`, `plakarcli` (exec + exit codes), `backup-now` command in one-shot mode | a backup started from the app shows up in `plakar ls` |
 | 2. Scheduler + state | cron, catch-up, history, logs | reliable hourly backups, catch-up after sleep |
 | 3. Tray + notifications | status icon, menu, notifications | status visible, notification on failure |
 | 4. plakar ui | uimanager, browser opening | snapshot browsing from the tray |
 | 5. Retention + polish | scheduled prune/maintenance, pause, autostart, `status` | prototype usable day to day |
 
-## 13. Open questions
+## 13. Spike notes
+
+### plakar CLI (2026-12-22, plakar v1.1.8, Linux)
+
+Tested against a throwaway local `fs` store (`plakar at <dir> create`), with `PLAKAR_PASSPHRASE` set in the environment.
+
+| Test | Result |
+|---|---|
+| `create`, `backup -tag`, `ls`, `ls -latest`, `check -fast` | exit 0 |
+| `restore -to <dir> <snapshot>` | exit 0, restored tree identical to the source |
+| No passphrase, no TTY (`setsid`, stdin from `/dev/null`) | prints `repository passphrase:` then `plakar: inappropriate ioctl for device`, **exit 77**, no hang |
+| Wrong passphrase | `plakar: failed to unlock repository`, **exit 77** |
+| Non-existent store | `plakar: failed to open the repository at …`, **exit 66** |
+| `-json` with stdout on a pipe | text output, not JSON (confirms §6) |
+| `ui -no-spawn -addr 127.0.0.1:<port>` | prints `launching webUI at http://127.0.0.1:<port>?plakar_token=<uuid>`; `GET /api/info` with `Authorization: Bearer <token>` returns 200 |
+
+Text output observed:
+
+```
+9cd2e238: OK ✓ /path/to/data/a.txt
+9cd2e238: backup completed without errors in 74.408246ms (in: 0 B, out: 2.6 MiB)
+9cd2e238: check completed without errors in 6.686299ms (in: 4.0 KiB, out: 0 B)
+```
+
+`ls` / `ls -latest` line format: `<RFC3339 timestamp>   <short snapshot id>   <size>   <duration> <path>`, e.g. `2026-12-22T13:04:53Z   9cd2e238      12 B        0s /path/to/data`.
+
+Implications:
+
+- Running plakar without a TTY is a valid fail-fast strategy for missing passphrases (exit 77); the exit code mapping in §6 is confirmed for 66 and 77.
+- The summary line `<id>: <command> completed without errors in <duration> (in: <size>, out: <size>)` provides the snapshot ID, duration and volumes; a failing variant still needs to be captured.
+- `backup` emits one `OK ✓` line for every parent directory of the backed-up paths, up to `/`: the number of `OK ✓` lines is not the number of files.
+- On its very first run, plakar prints a welcome message about its daily security update check (disable with `plakar -disable-security-check`). The parser must ignore unknown lines, and the app may want to run that check itself rather than relying on output.
+- The `plakar ui` integration described in §10 works as specified.
+- The developer machine's default plakar configuration has no store and no plugin installed: development uses local `fs` stores; S3 testing requires `plakar pkg add s3` (which needs `plakar login`) followed by `plakar store add`.
+
+### Tray and notifications (target desktop: GNOME)
+
+Pending. GNOME does not show StatusNotifierItem icons natively: the "AppIndicator and KStatusNotifierItem Support" extension (`appindicatorsupport@rgcjonas.gmail.com`, installed by default on Ubuntu) is required. To validate: icon display and dynamic icon updates with `fyne.io/systray`, menu behavior, desktop notifications with actions via `org.freedesktop.Notifications`, and the fallback when no StatusNotifierWatcher is available (notifications only, with a warning).
+
+## 14. Open questions
 
 1. Jobs based on `paths` (app config) or on plakar `sources` (`plakar source add`)? Sources maximize CLI compatibility, but how they are used with `backup` needs to be verified.
 2. Identifying a job's snapshots: dedicated tags (`-tag plakar-desktop:home`) or `-job home` / `-name` (cleaner, to be verified with `ls` / `prune -group-by`).
