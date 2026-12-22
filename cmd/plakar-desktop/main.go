@@ -124,9 +124,13 @@ func (e exitError) Error() string { return fmt.Sprintf("exit status %d", int(e))
 
 func cmdRun(g globals, args []string, log *slog.Logger) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	open := fs.Bool("open", false, "open the job configuration UI, in the running instance if there is one")
 	noTray := fs.Bool("no-tray", false, "run without tray icon (scheduler and notifications only)")
 	if err := fs.Parse(args); err != nil {
 		return exitError(64)
+	}
+	if *open && ipc.Ping(g.socketPath) == nil {
+		return cmdConfigure(g, nil)
 	}
 
 	quit := make(chan struct{}, 1)
@@ -159,6 +163,9 @@ func cmdRun(g globals, args []string, log *slog.Logger) error {
 			return err
 		}
 		log.Info("plakar-desktop started without tray", "config", g.configPath)
+		if *open {
+			a.Configure()
+		}
 		<-quit
 		log.Info("stopping")
 		a.Stop()
@@ -176,6 +183,9 @@ func cmdRun(g globals, args []string, log *slog.Logger) error {
 			return
 		}
 		log.Info("plakar-desktop started", "config", g.configPath)
+		if *open {
+			a.Configure()
+		}
 		go func() {
 			<-quit
 			systray.Quit()

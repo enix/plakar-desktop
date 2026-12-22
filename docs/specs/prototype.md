@@ -259,6 +259,7 @@ Quit
 - `plakar-desktop reload`: asks the running instance to reload its configuration.
 - `plakar-desktop configure`: opens the job configuration UI of the running instance (see [phase 1](phase1-job-ui.md)).
 - `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`, like the "Startup" preference of the UI.
+- `plakar-desktop run -open`: also opens the configuration UI; if an instance is already running, only opens its UI. This is what the applications menu entry of the packages runs.
 - `plakar-desktop run -no-tray`: scheduler and notifications without a tray icon (headless testing, desktops without StatusNotifierItem support).
 
 ## 12. Delivery plan
