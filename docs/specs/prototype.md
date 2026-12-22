@@ -1,67 +1,52 @@
-# Spec — Prototype plakar-desktop
+# Spec — plakar-desktop prototype
 
-- Statut : brouillon
-- Date : 2026-12-22
-- Cible : Linux (desktop / laptop), plakar CLI ≥ v1.1.8
+- Status: draft
+- Date: 2026-12-22
+- Target: Linux (desktop / laptop), plakar CLI ≥ v1.1.8
 
-## 1. Objectif
+## 1. Goal
 
-Fournir sur une machine desktop/laptop une application légère qui rend l'usage de
-[plakar](https://plakar.io) « set and forget » :
+Provide a lightweight desktop/laptop application that makes [plakar](https://plakar.io) "set and forget":
 
-- planifier des backups réguliers (type cron) vers des stores plakar déjà configurés ;
-- connaître en un coup d'œil l'état du dernier backup via une **icône de tray** et des
-  **notifications** ;
-- accéder à la navigation / restauration des snapshots via **l'UI web intégrée de plakar**
-  (`plakar ui`).
+- schedule regular (cron-like) backups to plakar stores that are already configured;
+- see the status of the last backup at a glance through a **tray icon** and **notifications**;
+- browse and restore snapshots through **plakar's built-in web UI** (`plakar ui`).
 
-Le prototype valide le concept et l'architecture ; l'UI propre à l'application (gestion de
-configuration graphique, navigateur natif) viendra dans une itération ultérieure.
+The prototype validates the concept and the architecture; the application's own UI (graphical configuration management, native browser) will come in a later iteration.
 
-## 2. Principes directeurs
+## 2. Guiding principles
 
-1. **Compatibilité maximale avec la CLI plakar.** Tout ce que fait l'application doit pouvoir
-   être fait / inspecté avec la commande `plakar` classique, et inversement.
-2. **La configuration plakar de l'utilisateur est la source de vérité.** On utilise la config
-   par défaut (`$XDG_CONFIG_HOME/plakar` ou `~/.config/plakar` : `stores.yml`,
-   `sources.yml`, policies…). Pas de `-configdir` privé.
-3. **Backends génériques.** L'application ne connaît pas les spécificités de s3, sftp, fs… :
-   elle référence les stores par leur nom (`@nom`) et s'appuie sur les plugins déjà installés
-   par l'utilisateur (`plakar pkg add …`, `plakar login`). La gestion des plugins est hors
-   scope du prototype.
-4. **Wrapper du binaire `plakar`.** Pas d'embarquement de kloset : l'application exécute le
-   binaire `plakar` trouvé dans le `PATH` (ou chemin configuré).
-5. **État propre à l'application séparé.** Seuls les jobs, planifications, historique et
-   préférences de l'app sont stockés à part, dans `~/.config/plakar-desktop/` et
-   `~/.local/state/plakar-desktop/`.
+1. **Maximum compatibility with the plakar CLI.** Everything the application does must be doable / inspectable with the regular `plakar` command, and vice versa.
+2. **The user's plakar configuration is the source of truth.** The default configuration is used (`$XDG_CONFIG_HOME/plakar` or `~/.config/plakar`: `stores.yml`, `sources.yml`, policies…). No private `-configdir`.
+3. **Generic backends.** The application knows nothing about the specifics of s3, sftp, fs…: it references stores by name (`@name`) and relies on the plugins already installed by the user (`plakar pkg add …`, `plakar login`). Plugin management is out of scope for the prototype.
+4. **Wrapper around the `plakar` binary.** kloset is not embedded: the application runs the `plakar` binary found in `PATH` (or at a configured path).
+5. **Application-specific state kept separate.** Only the app's jobs, schedules, history and preferences are stored separately, in `~/.config/plakar-desktop/` and `~/.local/state/plakar-desktop/`.
 
-## 3. Périmètre
+## 3. Scope
 
-### Inclus
+### In scope
 
-- Définition de jobs de backup (fichier YAML de l'application).
-- Scheduler interne (expressions cron) avec rattrapage des exécutions manquées.
-- Exécution des backups via `plakar at @store backup …`.
-- Exécution optionnelle de `check`, `prune -policy … -apply` et `maintenance`.
-- Historique des exécutions et logs.
-- Icône de tray avec état agrégé + menu.
-- Notifications desktop (échec, retard, succès optionnel).
-- Ouverture de `plakar ui` pour un store depuis le tray.
-- Démarrage automatique à l'ouverture de session (XDG autostart).
+- Definition of backup jobs (application YAML file).
+- Internal scheduler (cron expressions) with catch-up of missed runs.
+- Running backups via `plakar at @store backup …`.
+- Optional runs of `check`, `prune -policy … -apply` and `maintenance`.
+- Run history and logs.
+- Tray icon with aggregated status + menu.
+- Desktop notifications (failure, overdue, optional success).
+- Opening `plakar ui` for a store from the tray.
+- Autostart at session login (XDG autostart).
 
-### Exclus (itérations suivantes)
+### Out of scope (later iterations)
 
-- UI graphique de configuration (stores, sources, jobs) — la config se fait par la CLI
-  plakar et par édition du YAML de l'application.
-- Installation / mise à jour de plakar et de ses plugins.
-- Gestion des secrets dans le trousseau OS (on utilise ce que la config plakar fournit).
-- Restauration native (on passe par `plakar ui`).
-- Conditions d'exécution avancées (secteur, réseau mesuré), multi-plateforme macOS/Windows,
-  packaging.
+- Graphical configuration UI (stores, sources, jobs) — configuration is done through the plakar CLI and by editing the application's YAML.
+- Installing / updating plakar and its plugins.
+- Secret management in the OS keyring (whatever the plakar configuration provides is used).
+- Native restore (done through `plakar ui`).
+- Advanced run conditions (AC power, metered network), macOS/Windows support, packaging.
 
 ## 4. Architecture
 
-Un binaire Go unique `plakar-desktop`, lancé à l'ouverture de session, un seul processus :
+A single Go binary `plakar-desktop`, started at session login, running as a single process:
 
 ```
 ┌──────────────────────────── plakar-desktop ────────────────────────────┐
@@ -69,228 +54,194 @@ Un binaire Go unique `plakar-desktop`, lancé à l'ouverture de session, un seul
 │  config ──► scheduler ──► runner ──► exec `plakar …` ──► parser        │
 │    ▲            │            │                             │           │
 │    │            ▼            ▼                             ▼           │
-│  reload      state/history (JSON ou SQLite) ◄──────── résultat        │
+│  reload      state/history (JSON or SQLite) ◄──────── result          │
 │                     │                                                  │
 │                     ▼                                                  │
-│              status aggregator ──► tray (icône + menu)                 │
+│              status aggregator ──► tray (icon + menu)                  │
 │                                 └─► notifier (D-Bus notifications)     │
 │                                                                        │
-│  tray « Parcourir… » ──► uimanager ──► `plakar at @store ui -no-spawn`  │
-│                                          └─► xdg-open URL+token        │
+│  tray "Browse…" ──► uimanager ──► `plakar at @store ui -no-spawn`       │
+│                                     └─► xdg-open URL+token             │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
-Paquets Go proposés :
+Proposed Go packages:
 
-| Paquet | Rôle |
+| Package | Role |
 |---|---|
-| `cmd/plakar-desktop` | point d'entrée, flags, sous-commandes (`run`, `status`, `backup-now`) |
-| `internal/config` | lecture/validation du YAML de l'app, rechargement |
-| `internal/plakarcli` | construction et exécution des commandes plakar, parsing des sorties, mapping des codes de sortie ; lecture seule des YAML plakar pour lister les stores |
-| `internal/scheduler` | planification cron, rattrapage, file d'exécution |
-| `internal/runner` | séquence d'un job (backup → check → prune → maintenance), verrou par store, annulation |
-| `internal/state` | historique des runs, dernier succès par job, logs |
-| `internal/status` | calcul de l'état agrégé |
-| `internal/tray` | icône StatusNotifierItem + menu |
-| `internal/notify` | notifications desktop |
-| `internal/uimanager` | cycle de vie des processus `plakar ui` |
+| `cmd/plakar-desktop` | entry point, flags, subcommands (`run`, `status`, `backup-now`) |
+| `internal/config` | loading/validation of the app YAML, reload |
+| `internal/plakarcli` | building and running plakar commands, output parsing, exit code mapping; read-only access to plakar YAML files to list stores |
+| `internal/scheduler` | cron scheduling, catch-up, run queue |
+| `internal/runner` | job sequence (backup → check → prune → maintenance), per-store lock, cancellation |
+| `internal/state` | run history, last success per job, logs |
+| `internal/status` | aggregated status computation |
+| `internal/tray` | StatusNotifierItem icon + menu |
+| `internal/notify` | desktop notifications |
+| `internal/uimanager` | lifecycle of `plakar ui` processes |
 
-Bibliothèques envisagées (à valider en spike) : `fyne.io/systray` (tray SNI/D-Bus),
-`github.com/robfig/cron/v3` (parsing cron), `github.com/esiqveland/notify` ou
-`github.com/gen2brain/beeep` (notifications), `gopkg.in/yaml.v3`.
+Candidate libraries (to be validated in spikes): `fyne.io/systray` (SNI/D-Bus tray), `github.com/robfig/cron/v3` (cron parsing), `github.com/esiqveland/notify` or `github.com/gen2brain/beeep` (notifications), `gopkg.in/yaml.v3`.
 
-## 5. Configuration de l'application
+## 5. Application configuration
 
-Fichier : `~/.config/plakar-desktop/config.yml`
+File: `~/.config/plakar-desktop/config.yml`
 
 ```yaml
 version: 1
 
 plakar:
-  binary: plakar            # chemin ou nom dans le PATH
-  extra_args: []            # options globales passées à chaque commande (ex: ["-concurrency", "4"])
+  binary: plakar            # path or name in PATH
+  extra_args: []            # global options passed to every command (e.g. ["-concurrency", "4"])
 
 notifications:
   on_success: false
   on_failure: true
-  stale_after: 72h          # alerte si aucun backup réussi depuis cette durée
+  stale_after: 72h          # alert if no successful backup within this duration
 
 jobs:
   - name: home
-    store: "@mys3"          # nom d'un store défini via `plakar store add`
+    store: "@mys3"          # name of a store defined with `plakar store add`
     paths:
       - ~/Documents
-      - ~/Projets
-    ignore:                 # transmis en -ignore (syntaxe gitignore)
+      - ~/Projects
+    ignore:                 # passed as -ignore (gitignore syntax)
       - node_modules/
       - .cache/
-    ignore_file: ~/.config/plakar-desktop/home.ignore   # optionnel, -ignore-file
+    ignore_file: ~/.config/plakar-desktop/home.ignore   # optional, -ignore-file
     tags: [laptop, home]
-    schedule: "0 * * * *"   # cron 5 champs
-    catch_up: true          # lancer au démarrage / réveil si une exécution a été manquée
-    check: false            # ajoute -check au backup
-    retention:              # optionnel
-      policy: weekly        # policy plakar (`plakar policy show`)
+    schedule: "0 * * * *"   # 5-field cron
+    catch_up: true          # run at startup / resume if a run was missed
+    check: false            # adds -check to the backup
+    retention:              # optional
+      policy: weekly        # plakar policy (`plakar policy show`)
       schedule: "30 12 * * 0"
 ```
 
-Règles :
+Rules:
 
-- `store` référence obligatoirement un store existant de la config plakar ; l'app le vérifie
-  au chargement (`plakar store show -json` ou lecture de `stores.yml`) et signale une erreur
-  sinon.
-- Le fichier est rechargé à la demande (menu « Recharger la configuration ») et à la
-  détection d'un changement (fsnotify, optionnel).
-- Une `source` plakar (`plakar source add`) peut être utilisée à la place de `paths` si
-  cela s'avère pertinent lors du spike (question ouverte §12).
+- `store` must reference an existing store from the plakar configuration; the app checks it on load (`plakar store show -json` or by reading `stores.yml`) and reports an error otherwise.
+- The file is reloaded on demand ("Reload configuration" menu entry) and when a change is detected (fsnotify, optional).
+- A plakar `source` (`plakar source add`) may be used instead of `paths` if the spike shows it is relevant (open question §13).
 
-## 6. Exécution des commandes plakar
+## 6. Running plakar commands
 
-### Commandes utilisées
+### Commands used
 
-| Action | Commande |
+| Action | Command |
 |---|---|
-| Lister les stores | lecture de `stores.yml` / `plakar store show -json` |
+| List stores | read `stores.yml` / `plakar store show -json` |
 | Backup | `plakar at @store backup [-check] [-tag t1,t2] [-ignore p]… [-ignore-file f] <paths…>` |
-| Dernier snapshot | `plakar at @store ls -latest` (ou `ls` + parsing) |
-| Vérification | `plakar at @store check -latest -fast` |
-| Rétention | `plakar at @store prune -policy <p> -apply` puis `plakar at @store maintenance` |
-| Navigation / restauration | `plakar at @store ui -no-spawn -addr 127.0.0.1:<port>` |
+| Latest snapshot | `plakar at @store ls -latest` (or `ls` + parsing) |
+| Check | `plakar at @store check -latest -fast` |
+| Retention | `plakar at @store prune -policy <p> -apply` then `plakar at @store maintenance` |
+| Browse / restore | `plakar at @store ui -no-spawn -addr 127.0.0.1:<port>` |
 
-### Contraintes d'exécution
+### Execution constraints
 
-- Le processus fils est lancé **sans TTY** (stdin fermé, nouvelle session) : si aucune
-  passphrase n'est disponible via la config (`passphrase`, `passphrase_cmd`) ou
-  l'environnement, plakar échoue au lieu de bloquer sur un prompt. Le cas est remonté comme
-  « passphrase indisponible » (code 77).
-- L'environnement de l'utilisateur est transmis tel quel (permet `PLAKAR_PASSPHRASE`,
-  variables AWS, etc.).
-- stdout/stderr sont capturés intégralement dans un fichier de log par run.
-- Sans TTY, plakar utilise son rendu texte (`-json` n'est actif qu'en terminal) : le parser
-  extrait l'ID du snapshot, la durée, les volumes et les erreurs par chemin
-  (`KO ✗ path: err`). Le **code de sortie fait foi** pour le statut ; le parsing n'est
-  qu'informatif.
-- Un seul run à la fois par store (verrou en mémoire) ; un run planifié pendant un run en
-  cours du même store est mis en file (pas de doublon).
-- Annulation : SIGINT au processus, puis SIGKILL après délai.
+- The child process is started **without a TTY** (stdin closed, new session): if no passphrase is available through the configuration (`passphrase`, `passphrase_cmd`) or the environment, plakar fails instead of blocking on a prompt. This case is reported as "passphrase unavailable" (code 77).
+- The user's environment is passed through unchanged (allows `PLAKAR_PASSPHRASE`, AWS variables, etc.).
+- stdout/stderr are fully captured into one log file per run.
+- Without a TTY, plakar uses its text renderer (`-json` is only active on a terminal): the parser extracts the snapshot ID, duration, volumes and per-path errors (`KO ✗ path: err`). The **exit code is authoritative** for the status; parsing is informational only.
+- Only one run at a time per store (in-memory lock); a scheduled run that fires while a run on the same store is in progress is queued (no duplicates).
+- Cancellation: SIGINT to the process, then SIGKILL after a timeout.
 
-### Mapping des codes de sortie
+### Exit code mapping
 
-| Code | Signification plakar | Statut app | Message utilisateur |
+| Code | plakar meaning | App status | User message |
 |---|---|---|---|
-| 0 | OK | success (warning si erreurs de chemin parsées) | « Backup réussi » |
-| 1 | erreur générale | failure | « Échec du backup » + dernière ligne d'erreur |
-| 64 | usage | failure | « Configuration du job invalide » |
-| 65 | données / intégrité | failure | « Vérification d'intégrité échouée » |
-| 66 | store inaccessible | failure | « Store injoignable » |
-| 77 | passphrase / keyfile | failure | « Passphrase manquante ou incorrecte » |
-| 78 | version de store incompatible | failure | « Version du store incompatible avec ce plakar » |
+| 0 | OK | success (warning if path errors were parsed) | "Backup succeeded" |
+| 1 | general error | failure | "Backup failed" + last error line |
+| 64 | usage | failure | "Invalid job configuration" |
+| 65 | data / integrity | failure | "Integrity check failed" |
+| 66 | store unreachable | failure | "Store unreachable" |
+| 77 | passphrase / keyfile | failure | "Missing or wrong passphrase" |
+| 78 | incompatible store version | failure | "Store version incompatible with this plakar" |
 
 ## 7. Scheduler
 
-- Chaque job a une expression cron (heure locale).
-- `state` conserve pour chaque job la date de la dernière exécution planifiée et du dernier
-  succès.
-- **Rattrapage** : au démarrage et à la sortie de veille (signal logind
-  `PrepareForSleep` via D-Bus, ou détection d'un saut d'horloge en fallback), si
-  `catch_up: true` et qu'une occurrence prévue a été manquée, le job est lancé une fois
-  (pas une fois par occurrence manquée), après un délai de grâce de 2 min.
-- Menu « Pause » : 1 h / jusqu'à demain / indéfiniment ; les jobs ignorés pendant la pause
-  sont rattrapés à la reprise si `catch_up`.
-- « Sauvegarder maintenant » lance tous les jobs (ou un job choisi) immédiatement.
+- Each job has a cron expression (local time).
+- `state` keeps, for each job, the time of the last scheduled run and of the last success.
+- **Catch-up**: at startup and on resume from sleep (logind `PrepareForSleep` signal via D-Bus, or clock-jump detection as a fallback), if `catch_up: true` and a scheduled occurrence was missed, the job is run once (not once per missed occurrence), after a 2-minute grace delay.
+- "Pause" menu: 1 h / until tomorrow / indefinitely; jobs skipped during the pause are caught up on resume if `catch_up` is set.
+- "Back up now" runs all jobs (or a chosen job) immediately.
 
-## 8. État et historique
+## 8. State and history
 
-Répertoire : `~/.local/state/plakar-desktop/`
+Directory: `~/.local/state/plakar-desktop/`
 
-- `history.db` (SQLite) ou `history.jsonl` pour le prototype : un enregistrement par run
-  `{id, job, store, kind (backup|check|prune|maintenance), trigger (schedule|catchup|manual),
-  start, end, exit_code, status, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`.
-- `logs/<run-id>.log` : sortie brute de plakar ; rotation (garder N=50 runs / 30 jours).
-- Au démarrage, si l'historique est vide pour un job, le dernier snapshot connu est obtenu via
-  `plakar at @store ls -latest` (filtré par tags du job) pour initialiser l'état — permet
-  de prendre en compte des backups faits en CLI.
+- `history.db` (SQLite) or `history.jsonl` for the prototype: one record per run `{id, job, store, kind (backup|check|prune|maintenance), trigger (schedule|catchup|manual), start, end, exit_code, status, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`.
+- `logs/<run-id>.log`: raw plakar output; rotation (keep N=50 runs / 30 days).
+- At startup, if a job has no history, the latest known snapshot is fetched with `plakar at @store ls -latest` (filtered by the job's tags) to initialize the state — this takes backups made from the CLI into account.
 
-## 9. Statut, tray et notifications
+## 9. Status, tray and notifications
 
-### États par job
+### Per-job states
 
-| État | Condition |
+| State | Condition |
 |---|---|
-| `running` | un run est en cours |
-| `failure` | dernier run en échec |
-| `stale` | dernier succès plus ancien que `stale_after` |
-| `warning` | dernier run OK mais avec erreurs de chemin |
-| `ok` | dernier run OK |
-| `unknown` | jamais exécuté |
-| `paused` | scheduler en pause |
+| `running` | a run is in progress |
+| `failure` | last run failed |
+| `stale` | last success is older than `stale_after` |
+| `warning` | last run OK but with path errors |
+| `ok` | last run OK |
+| `unknown` | never run |
+| `paused` | scheduler paused |
 
-L'icône du tray reflète l'état le plus grave (ordre : failure > stale > warning > running >
-paused > ok > unknown), `running` étant superposé (icône animée ou badge).
+The tray icon reflects the most severe state (order: failure > stale > warning > running > paused > ok > unknown), with `running` shown as an overlay (animated icon or badge).
 
-### Menu du tray
+### Tray menu
 
 ```
-● Dernier backup : il y a 2 h (home → @mys3)
+● Last backup: 2 h ago (home → @mys3)
 ─────────────
-Sauvegarder maintenant        ▸ Tous / home / …
-Pause                         ▸ 1 h / Jusqu'à demain / Reprendre
-Parcourir les snapshots       ▸ @mys3 / @nas …
+Back up now                   ▸ All / home / …
+Pause                         ▸ 1 h / Until tomorrow / Resume
+Browse snapshots              ▸ @mys3 / @nas …
 ─────────────
-Jobs                          ▸ home : OK il y a 2 h — prochain 14:00
-Dernier log                   (ouvre le fichier dans l'éditeur par défaut)
-Recharger la configuration
-Ouvrir le dossier de configuration
+Jobs                          ▸ home: OK 2 h ago — next 14:00
+Last log                      (opens the file in the default editor)
+Reload configuration
+Open configuration folder
 ─────────────
-Quitter
+Quit
 ```
 
 ### Notifications
 
-- Échec d'un run : toujours (titre = job, corps = message §6, action « Voir le log »).
-- Passage en `stale` : une fois par période, rappel toutes les 24 h.
-- Succès : si `notifications.on_success`.
-- Retour à la normale après un échec : notification « Backup rétabli ».
+- Run failure: always (title = job, body = message from §6, "View log" action).
+- Transition to `stale`: once per period, with a reminder every 24 h.
+- Success: if `notifications.on_success` is set.
+- Recovery after a failure: "Backup restored" notification.
 
-## 10. Intégration de `plakar ui`
+## 10. `plakar ui` integration
 
-- Depuis le menu « Parcourir les snapshots », l'app démarre (ou réutilise) un processus
-  `plakar at @store ui -no-spawn -addr 127.0.0.1:<port libre>`.
-- L'URL complète avec `plakar_token` est lue sur la sortie du processus puis ouverte via
-  `xdg-open`.
-- Un processus par store, arrêté à la fermeture de l'app ou après inactivité
-  (`POST /api/quit` ou signal).
-- Cette UI permet de parcourir les snapshots, prévisualiser et télécharger fichiers /
-  dossiers ; elle constitue la fonction « restauration » du prototype.
+- From the "Browse snapshots" menu, the app starts (or reuses) a `plakar at @store ui -no-spawn -addr 127.0.0.1:<free port>` process.
+- The full URL including `plakar_token` is read from the process output and opened with `xdg-open`.
+- One process per store, stopped when the app exits or after inactivity (`POST /api/quit` or signal).
+- This UI allows browsing snapshots and previewing / downloading files and directories; it is the prototype's "restore" feature.
 
-## 11. Démarrage et CLI de l'application
+## 11. Startup and application CLI
 
-- `plakar-desktop run` : démarre tray + scheduler (commande par défaut).
-- `plakar-desktop status` : affiche l'état des jobs (texte / `-json`) — utile pour debug et
-  scripts.
-- `plakar-desktop backup-now [job]` : demande un backup à l'instance en cours (socket Unix
-  dans `$XDG_RUNTIME_DIR/plakar-desktop.sock`) ; une seule instance autorisée.
-- `plakar-desktop install-autostart` : écrit `~/.config/autostart/plakar-desktop.desktop`.
+- `plakar-desktop run`: starts tray + scheduler (default command).
+- `plakar-desktop status`: prints job status (text / `-json`) — useful for debugging and scripts.
+- `plakar-desktop backup-now [job]`: asks the running instance to start a backup (Unix socket at `$XDG_RUNTIME_DIR/plakar-desktop.sock`); only one instance is allowed.
+- `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`.
 
-## 12. Plan de réalisation
+## 12. Delivery plan
 
-| Étape | Contenu | Critère de fin |
+| Step | Content | Done when |
 |---|---|---|
-| 0. Spikes | tray SNI sous GNOME (extension AppIndicator) et KDE ; notifications D-Bus ; parsing de la sortie texte de `backup`/`ls` sur plakar 1.1.8 ; comportement sans TTY quand la passphrase manque | notes ajoutées à cette spec |
-| 1. Squelette | module Go, `config`, `plakarcli` (exec + exit codes), commande `backup-now` en mode one-shot | un backup lancé depuis l'app apparaît dans `plakar ls` |
-| 2. Scheduler + état | cron, rattrapage, historique, logs | backups horaires fiables, rattrapage après veille |
-| 3. Tray + notifications | icône d'état, menu, notifications | état visible, notification sur échec |
-| 4. plakar ui | uimanager, ouverture navigateur | navigation des snapshots depuis le tray |
-| 5. Rétention + finitions | prune/maintenance planifiés, pause, autostart, `status` | prototype utilisable au quotidien |
+| 0. Spikes | SNI tray on GNOME (AppIndicator extension) and KDE; D-Bus notifications; parsing of `backup`/`ls` text output on plakar 1.1.8; behavior without a TTY when the passphrase is missing | notes added to this spec |
+| 1. Skeleton | Go module, `config`, `plakarcli` (exec + exit codes), `backup-now` command in one-shot mode | a backup started from the app shows up in `plakar ls` |
+| 2. Scheduler + state | cron, catch-up, history, logs | reliable hourly backups, catch-up after sleep |
+| 3. Tray + notifications | status icon, menu, notifications | status visible, notification on failure |
+| 4. plakar ui | uimanager, browser opening | snapshot browsing from the tray |
+| 5. Retention + polish | scheduled prune/maintenance, pause, autostart, `status` | prototype usable day to day |
 
-## 13. Questions ouvertes
+## 13. Open questions
 
-1. Jobs basés sur `paths` (config app) ou sur les `sources` plakar (`plakar source add`) ?
-   Les sources maximisent la compatibilité CLI mais leur usage dans `backup` est à vérifier.
-2. Identification des snapshots d'un job : tags dédiés (`-tag plakar-desktop:home`) ou
-   `-job home` / `-name` (plus propre, à vérifier dans `ls`/`prune -group-by`).
-3. Format de l'historique : JSONL suffit-il pour le prototype ou SQLite d'emblée ?
-4. Faut-il exposer les options du store (édition générique clé=valeur via
-   `plakar store set`) dès le prototype ?
-5. Comportement si `plakar` n'est pas trouvé ou version < 1.1.8 : erreur bloquante ou mode
-   dégradé ?
+1. Jobs based on `paths` (app config) or on plakar `sources` (`plakar source add`)? Sources maximize CLI compatibility, but how they are used with `backup` needs to be verified.
+2. Identifying a job's snapshots: dedicated tags (`-tag plakar-desktop:home`) or `-job home` / `-name` (cleaner, to be verified with `ls` / `prune -group-by`).
+3. History format: is JSONL enough for the prototype, or SQLite from the start?
+4. Should store options be exposed in the prototype (generic key=value editing through `plakar store set`)?
+5. Behavior when `plakar` is not found or its version is < 1.1.8: blocking error or degraded mode?
