@@ -219,6 +219,9 @@ func printStatus(w io.Writer, sum *status.Summary) {
 	fmt.Fprintln(tw, "JOB\tSTORE\tSTATUS\tLAST SUCCESS\tNEXT\tLAST MESSAGE")
 	for _, j := range sum.Jobs {
 		st := j.Level.String()
+		if j.Disabled {
+			st = "disabled"
+		}
 		if j.Running {
 			st = "running"
 		}
@@ -258,7 +261,7 @@ func cmdBackupNow(g globals, args []string, log *slog.Logger) error {
 	r := runner.New(client, st, nil, log)
 	ran, failed := 0, 0
 	for _, j := range cfg.Jobs {
-		if job != "" && j.Name != job {
+		if job == "" && !j.IsEnabled() || job != "" && j.Name != job {
 			continue
 		}
 		ran++
@@ -276,7 +279,7 @@ func cmdBackupNow(g globals, args []string, log *slog.Logger) error {
 		if job != "" {
 			return fmt.Errorf("unknown job %q", job)
 		}
-		return errors.New("no job configured")
+		return errors.New("no enabled job configured")
 	}
 	if failed > 0 {
 		return exitError(1)

@@ -176,3 +176,46 @@ func TestNext(t *testing.T) {
 		t.Errorf("Next = %v", got)
 	}
 }
+
+func TestJobAddedLongAfterStartWaitsForSchedule(t *testing.T) {
+	s, fr, _, jobs := newSched(t, hourly)
+	s.SetJobs(nil)
+	s.Start(t0)
+	added := t0.Add(5 * time.Hour) // 15:30
+	run(s, t0, added)
+	s.SetJobs(jobs)
+	run(s, added, added.Add(20*time.Minute))
+	if len(fr.tasks) != 0 {
+		t.Fatalf("job added at runtime ran immediately: %+v", fr.tasks)
+	}
+	run(s, added.Add(20*time.Minute), added.Add(31*time.Minute))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerSchedule {
+		t.Fatalf("expected one scheduled backup, got %+v", fr.tasks)
+	}
+}
+
+func TestDisabledJob(t *testing.T) {
+	s, fr, _, jobs := newSched(t, hourly)
+	off := append([]config.Job(nil), jobs...)
+	no := false
+	off[0].Enabled = &no
+	s.SetJobs(off)
+	s.Start(t0)
+	end := t0.Add(5 * time.Hour) // 15:30
+	run(s, t0, end)
+	if len(fr.tasks) != 0 {
+		t.Fatalf("disabled job ran: %+v", fr.tasks)
+	}
+	if next := s.Next(off[0], state.KindBackup, end); !next.IsZero() {
+		t.Errorf("disabled job has a next run: %v", next)
+	}
+	s.SetJobs(jobs)
+	run(s, end, end.Add(20*time.Minute))
+	if len(fr.tasks) != 0 {
+		t.Fatalf("enabling the job caught up runs missed while disabled: %+v", fr.tasks)
+	}
+	run(s, end.Add(20*time.Minute), end.Add(31*time.Minute))
+	if len(fr.tasks) != 1 {
+		t.Fatalf("expected one backup once enabled, got %+v", fr.tasks)
+	}
+}

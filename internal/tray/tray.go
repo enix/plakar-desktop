@@ -88,8 +88,8 @@ func (t *Tray) Build() {
 	} else {
 		t.on(backup.AddSubMenuItem("All jobs", ""), func() { t.ctl.BackupNow("") })
 		for _, j := range sum.Jobs {
-			name := j.Name
-			t.on(backup.AddSubMenuItem(name, "Back up "+name+" to "+j.Store), func() { t.ctl.BackupNow(name) })
+			name, label := j.Name, j.DisplayName()
+			t.on(backup.AddSubMenuItem(label, "Back up "+label+" to "+j.Store), func() { t.ctl.BackupNow(name) })
 		}
 	}
 
@@ -121,7 +121,7 @@ func (t *Tray) Build() {
 		jobs.Disable()
 	}
 	for _, j := range sum.Jobs {
-		row := jobs.AddSubMenuItem(j.Name, "")
+		row := jobs.AddSubMenuItem(j.DisplayName(), "")
 		row.Disable()
 		t.jobRows[j.Name] = row
 	}
@@ -200,14 +200,17 @@ func HeaderText(sum status.Summary) string {
 	if sum.Latest == nil {
 		return prefix + "No successful backup yet"
 	}
-	return fmt.Sprintf("%sLast backup: %s (%s → %s)", prefix, status.Ago(sum.Latest.LastSuccess, sum.At), sum.Latest.Name, sum.Latest.Store)
+	return fmt.Sprintf("%sLast backup: %s (%s → %s)", prefix, status.Ago(sum.Latest.LastSuccess, sum.At), sum.Latest.DisplayName(), sum.Latest.Store)
 }
 
 // JobText is the status line of a job in the Jobs submenu.
 func JobText(j status.Job, now time.Time) string {
+	if j.Disabled && !j.Running {
+		return fmt.Sprintf("%s: disabled, last success %s", j.DisplayName(), status.Ago(j.LastSuccess, now))
+	}
 	state := j.Level.String()
 	if j.Running {
 		state = "running"
 	}
-	return fmt.Sprintf("%s: %s, last success %s — next %s", j.Name, state, status.Ago(j.LastSuccess, now), status.When(j.Next, now))
+	return fmt.Sprintf("%s: %s, last success %s — next %s", j.DisplayName(), state, status.Ago(j.LastSuccess, now), status.When(j.Next, now))
 }

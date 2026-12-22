@@ -43,12 +43,22 @@ func (l Level) MarshalText() ([]byte, error) { return []byte(l.String()), nil }
 // Job is the status of one job.
 type Job struct {
 	Name        string     `json:"name"`
+	Label       string     `json:"label,omitempty"`
 	Store       string     `json:"store"`
+	Disabled    bool       `json:"disabled,omitempty"`
 	Level       Level      `json:"level"`
 	Running     bool       `json:"running"`
 	LastRun     *state.Run `json:"last_run,omitempty"`
 	LastSuccess time.Time  `json:"last_success,omitzero"`
 	Next        time.Time  `json:"next,omitzero"`
+}
+
+// DisplayName returns the label of the job, or its name.
+func (j Job) DisplayName() string {
+	if j.Label != "" {
+		return j.Label
+	}
+	return j.Name
 }
 
 // Input is what Compute needs to know about a job.
@@ -86,13 +96,13 @@ type Summary struct {
 	At      time.Time `json:"at"`
 }
 
-// Aggregate combines job statuses: the most severe level wins, and a pause replaces
-// ok/unknown.
+// Aggregate combines job statuses: the most severe level of enabled jobs wins, and a
+// pause replaces ok/unknown.
 func Aggregate(jobs []Job, paused bool, now time.Time) Summary {
 	s := Summary{Jobs: jobs, Paused: paused, At: now}
 	for i := range jobs {
 		j := &jobs[i]
-		if j.Level > s.Level {
+		if !j.Disabled && j.Level > s.Level {
 			s.Level = j.Level
 		}
 		if j.Running {

@@ -276,6 +276,8 @@ func (a *App) Summary() status.Summary {
 	for _, j := range cfg.Jobs {
 		js := status.Job{
 			Name:        j.Name,
+			Label:       j.Label,
+			Disabled:    !j.IsEnabled(),
 			Store:       j.Store,
 			Running:     a.runner.IsRunning(j.Name),
 			LastSuccess: a.state.LastSuccess(j.Name),
@@ -318,6 +320,10 @@ func (a *App) RunFinished(r state.Run) {
 		a.lastStatus[r.Job] = r.Status
 	}
 	a.mu.Unlock()
+	name := r.Job
+	if j, ok := cfg.Job(r.Job); ok {
+		name = j.DisplayName()
+	}
 
 	viewLog := []notify.Action{{Key: "log", Label: "View log", Invoke: func() { a.openPath(r.LogFile) }}}
 	what := "Backup"
@@ -328,7 +334,7 @@ func (a *App) RunFinished(r state.Run) {
 	case r.Status == state.StatusFailure:
 		if cfg.Notifications.NotifyOnFailure() {
 			a.notifier.Send(notify.Notification{
-				Summary:    fmt.Sprintf("%s failed: %s", what, r.Job),
+				Summary:    fmt.Sprintf("%s failed: %s", what, name),
 				Body:       r.Message,
 				Icon:       "dialog-error",
 				Urgency:    notify.UrgencyCritical,
@@ -338,7 +344,7 @@ func (a *App) RunFinished(r state.Run) {
 		}
 	case r.Kind == state.KindBackup && prev == state.StatusFailure:
 		a.notifier.Send(notify.Notification{
-			Summary:    "Backup restored: " + r.Job,
+			Summary:    "Backup restored: " + name,
 			Body:       fmt.Sprintf("Backup to %s succeeded again (snapshot %s).", r.Store, r.SnapshotID),
 			Icon:       "emblem-ok-symbolic",
 			Urgency:    notify.UrgencyNormal,
@@ -346,7 +352,7 @@ func (a *App) RunFinished(r state.Run) {
 		})
 	case r.Status == state.StatusWarning && prev != state.StatusWarning && cfg.Notifications.NotifyOnFailure():
 		a.notifier.Send(notify.Notification{
-			Summary:    "Backup completed with errors: " + r.Job,
+			Summary:    "Backup completed with errors: " + name,
 			Body:       r.Message + " (some files could not be read)",
 			Icon:       "dialog-warning",
 			Urgency:    notify.UrgencyNormal,
@@ -355,7 +361,7 @@ func (a *App) RunFinished(r state.Run) {
 		})
 	case r.Kind == state.KindBackup && cfg.Notifications.OnSuccess:
 		a.notifier.Send(notify.Notification{
-			Summary:    "Backup succeeded: " + r.Job,
+			Summary:    "Backup succeeded: " + name,
 			Body:       fmt.Sprintf("Snapshot %s on %s (written: %s).", r.SnapshotID, r.Store, r.BytesOut),
 			Icon:       "emblem-ok-symbolic",
 			Urgency:    notify.UrgencyLow,
@@ -371,7 +377,7 @@ func (a *App) checkStale() {
 	staleAfter := a.cfg.Notifications.StaleAfter
 	var toNotify []status.Job
 	for _, j := range sum.Jobs {
-		if j.Level != status.Stale {
+		if j.Level != status.Stale || j.Disabled {
 			delete(a.staleNotified, j.Name)
 			continue
 		}
@@ -384,7 +390,7 @@ func (a *App) checkStale() {
 	a.mu.Unlock()
 	for _, j := range toNotify {
 		a.notifier.Send(notify.Notification{
-			Summary:    "Backup overdue: " + j.Name,
+			Summary:    "Backup overdue: " + j.DisplayName(),
 			Body:       fmt.Sprintf("No successful backup to %s for more than %s (last: %s).", j.Store, staleAfter, status.Ago(j.LastSuccess, now)),
 			Icon:       "dialog-warning",
 			Urgency:    notify.UrgencyNormal,
@@ -396,13 +402,14 @@ func (a *App) checkStale() {
 
 // ---- actions ----
 
-// BackupNow implements tray.Controller and ipc.Handler.
+// BackupNow implements tray.Controller and ipc.Handler: "" means all enabled jobs, a
+// disabled job can still be run by name.
 func (a *App) BackupNow(job string) {
 	a.mu.Lock()
 	jobs := a.cfg.Jobs
 	a.mu.Unlock()
 	for _, j := range jobs {
-		if job == "" || j.Name == job {
+		if job == "" && j.IsEnabled() || j.Name == job {
 			if !a.runner.Enqueue(runner.Task{Job: j, Kind: state.KindBackup, Trigger: state.TriggerManual}) {
 				a.log.Info("backup already queued or running", "job", j.Name)
 			}
@@ -474,7 +481,7 @@ func (a *App) Datastores() []tray.Datastore {
 	}
 	for _, j := range jobs {
 		i := add(j.Store, j.Store)
-		out[i].Jobs = append(out[i].Jobs, j.Name)
+		out[i].Jobs = append(out[i].Jobs, j.DisplayName())
 	}
 	return out
 }

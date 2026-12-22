@@ -69,6 +69,7 @@ On GNOME, the tray icon requires the "AppIndicator and KStatusNotifierItem Suppo
 
 - Specifications live in [`docs/specs/`](docs/specs/):
   - [Prototype](docs/specs/prototype.md)
+  - [Phase 1: job configuration UI](docs/specs/phase1-job-ui.md) (in progress)
 - Contributor and AI agent guidelines: [`AGENTS.md`](AGENTS.md)
 
 ## License

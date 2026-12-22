@@ -4,7 +4,7 @@ Guidelines for AI coding agents and contributors working on this repository.
 
 ## Project
 
-plakar-desktop is a desktop application (tray icon, cron-like scheduler, notifications) that wraps the [plakar](https://plakar.io) backup CLI for workstations and laptops. The current target is a Linux prototype described in [`docs/specs/prototype.md`](docs/specs/prototype.md). Read that spec before making any design or implementation change.
+plakar-desktop is a desktop application (tray icon, cron-like scheduler, notifications) that wraps the [plakar](https://plakar.io) backup CLI for workstations and laptops. The current target is a Linux prototype described in [`docs/specs/prototype.md`](docs/specs/prototype.md). The current iteration is phase 1, the job configuration UI, described in [`docs/specs/phase1-job-ui.md`](docs/specs/phase1-job-ui.md). Read both specs before making any design or implementation change.
 
 ## Repository conventions
 
@@ -21,7 +21,7 @@ plakar-desktop is a desktop application (tray icon, cron-like scheduler, notific
 4. **Backends are generic.** Stores are referenced by name (`@name`); the app must not contain backend-specific logic (s3, sftp, …) and relies on plugins already installed by the user. Plugin installation is out of scope for the prototype.
 5. **Wrap the `plakar` binary, do not embed kloset** (for the prototype).
 6. **App-specific state is kept separate**: configuration in `~/.config/plakar-desktop/`, history and logs in `~/.local/state/plakar-desktop/`, runtime socket in `$XDG_RUNTIME_DIR`.
-7. **Browsing and restore use plakar's built-in UI** (`plakar at @store ui -no-spawn`) in the prototype; no custom UI yet.
+7. **Browsing and restore use plakar's built-in UI** (`plakar at @store ui -no-spawn`) in the prototype; the app's own web UI (phase 1) only configures jobs.
 
 ## plakar facts worth knowing
 
@@ -43,7 +43,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 |---|---|
 | `cmd/plakar-desktop` | entry point and subcommands (`run`, `status`, `backup-now`, `reload`, `install-autostart`, `version`) |
 | `internal/app` | wires everything; implements the tray controller, the IPC handler and runner events; notification rules |
-| `internal/config` | `config.yml` loading, defaults and validation (cron parsing, path expansion, `@store` normalization) |
+| `internal/config` | `config.yml` loading, defaults and validation (cron parsing, path expansion, `@store` normalization); `Read` / `Edit` change jobs in the file while keeping comments and layout |
 | `internal/plakarcli` | runs plakar without a TTY, parses text output, exit code messages, reads store names from `stores.yml` |
 | `internal/runner` | per-store serialized task queue, backup / retention (prune + maintenance) sequences, run logs |
 | `internal/scheduler` | 30 s polling scheduler with persisted marks, catch-up, grace delay after startup / resume |

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/robfig/cron/v3"
 	"gopkg.in/yaml.v3"
@@ -71,7 +72,12 @@ func (n Notifications) NotifyOnFailure() bool {
 
 // Job is a scheduled backup of a set of paths to a plakar store.
 type Job struct {
-	Name       string     `yaml:"name"`
+	// Name identifies the job and its snapshots (-job); it must not change once the job
+	// has run. Label is what is displayed instead, if set.
+	Name  string `yaml:"name"`
+	Label string `yaml:"label"`
+	// Enabled is false for jobs that are kept but not scheduled (default true).
+	Enabled    *bool      `yaml:"enabled"`
 	Store      string     `yaml:"store"`
 	Paths      []string   `yaml:"paths"`
 	Ignore     []string   `yaml:"ignore"`
@@ -91,6 +97,19 @@ type Job struct {
 type Retention struct {
 	Policy   string `yaml:"policy"`
 	Schedule string `yaml:"schedule"`
+}
+
+// IsEnabled reports whether the job is scheduled (default true).
+func (j Job) IsEnabled() bool {
+	return j.Enabled == nil || *j.Enabled
+}
+
+// DisplayName returns the label of the job, or its name.
+func (j Job) DisplayName() string {
+	if j.Label != "" {
+		return j.Label
+	}
+	return j.Name
 }
 
 // CatchUpEnabled reports whether missed runs are caught up (default true).
@@ -171,56 +190,90 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
+// FieldError is a validation error of one setting of a job.
+type FieldError struct {
+	Field   string // YAML key, e.g. "schedule" or "retention.policy"
+	Message string
+}
+
+// FieldErrors lists everything wrong with a job.
+type FieldErrors []FieldError
+
+func (e FieldErrors) Error() string {
+	msgs := make([]string, len(e))
+	for i, f := range e {
+		msgs[i] = f.Message
+	}
+	return strings.Join(msgs, "; ")
+}
+
+// check validates a job without modifying it.
+func (j Job) check() error {
+	j.Paths = append([]string(nil), j.Paths...)
+	return j.validate()
+}
+
+// validate normalizes the job; the error, if any, is a FieldErrors.
 func (j *Job) validate() error {
+	var errs FieldErrors
+	fail := func(field, format string, args ...any) {
+		errs = append(errs, FieldError{Field: field, Message: fmt.Sprintf(format, args...)})
+	}
+	schedule := func(field, what, expr string) cron.Schedule {
+		if expr == "" {
+			fail(field, "%s is required (5-field cron expression)", what)
+			return nil
+		}
+		s, err := cronParser.Parse(expr)
+		if err != nil {
+			fail(field, "invalid %s %q: %v", what, expr, err)
+			return nil
+		}
+		return s
+	}
+
 	if !jobNameRe.MatchString(j.Name) {
-		return errors.New("name must be non-empty and contain only letters, digits, '.', '_' or '-'")
+		fail("name", "name must be non-empty and contain only letters, digits, '.', '_' or '-'")
+	}
+	if strings.ContainsFunc(j.Label, unicode.IsControl) {
+		fail("label", "label must be a single line of text")
 	}
 	j.Store = NormalizeStore(j.Store)
 	if j.Store == "" {
-		return errors.New("store is required (name of a store from `plakar store add`)")
+		fail("store", "store is required (name of a store from `plakar store add`)")
 	}
 	if len(j.Paths) == 0 {
-		return errors.New("at least one path is required")
+		fail("paths", "at least one path is required")
 	}
 	for i, p := range j.Paths {
 		ep, err := ExpandPath(p)
 		if err != nil {
-			return err
+			fail("paths", "%v", err)
+			continue
 		}
 		j.Paths[i] = ep
 	}
 	if j.IgnoreFile != "" {
-		ep, err := ExpandPath(j.IgnoreFile)
-		if err != nil {
-			return err
+		if ep, err := ExpandPath(j.IgnoreFile); err != nil {
+			fail("ignore_file", "%v", err)
+		} else {
+			j.IgnoreFile = ep
 		}
-		j.IgnoreFile = ep
 	}
 	for _, t := range j.Tags {
 		if t == "" || strings.Contains(t, ",") {
-			return fmt.Errorf("invalid tag %q", t)
+			fail("tags", "invalid tag %q", t)
 		}
 	}
-	if j.Schedule == "" {
-		return errors.New("schedule is required (5-field cron expression)")
-	}
-	s, err := cronParser.Parse(j.Schedule)
-	if err != nil {
-		return fmt.Errorf("invalid schedule %q: %w", j.Schedule, err)
-	}
-	j.BackupSchedule = s
+	j.BackupSchedule = schedule("schedule", "schedule", j.Schedule)
 	if j.Retention != nil {
 		if j.Retention.Policy == "" {
-			return errors.New("retention.policy is required")
+			fail("retention.policy", "retention.policy is required")
 		}
-		if j.Retention.Schedule == "" {
-			return errors.New("retention.schedule is required")
-		}
-		rs, err := cronParser.Parse(j.Retention.Schedule)
-		if err != nil {
-			return fmt.Errorf("invalid retention schedule %q: %w", j.Retention.Schedule, err)
-		}
-		j.RetentionSchedule = rs
+		j.RetentionSchedule = schedule("retention.schedule", "retention schedule", j.Retention.Schedule)
+	}
+	if len(errs) > 0 {
+		return errs
 	}
 	return nil
 }
@@ -278,7 +331,9 @@ ui:
 
 jobs: []
 # jobs:
-#   - name: home
+#   - name: home                  # identifies the snapshots of the job: do not change it afterwards
+#     label: Home folder          # optional, displayed instead of the name
+#     enabled: true               # false: keep the job but do not schedule it
 #     store: "@mystore"           # a store defined with: plakar store add mystore ...
 #     paths:
 #       - ~/Documents

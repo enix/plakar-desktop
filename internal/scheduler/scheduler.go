@@ -39,7 +39,6 @@ type Scheduler struct {
 
 	mu         sync.Mutex
 	jobs       []config.Job
-	started    time.Time
 	lastTick   time.Time
 	graceUntil time.Time
 }
@@ -77,7 +76,6 @@ func (s *Scheduler) Start(now time.Time) {
 	now = now.Round(0)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.started = now
 	s.lastTick = now
 	s.graceUntil = now.Add(s.Grace)
 }
@@ -93,32 +91,39 @@ func (s *Scheduler) Poll(now time.Time) {
 	s.lastTick = now
 	jobs := s.jobs
 	graceUntil := s.graceUntil
-	started := s.started
 	s.mu.Unlock()
 
 	paused := now.Before(s.state.PausedUntil())
 	for _, j := range jobs {
-		s.evaluate(j, state.KindBackup, j.BackupSchedule, now, started, graceUntil, paused)
+		s.evaluate(j, state.KindBackup, j.BackupSchedule, now, graceUntil, paused)
 		if j.Retention != nil {
-			s.evaluate(j, state.KindRetention, j.RetentionSchedule, now, started, graceUntil, paused)
+			s.evaluate(j, state.KindRetention, j.RetentionSchedule, now, graceUntil, paused)
 		}
 	}
 }
 
 func markName(job string, kind state.Kind) string { return job + "/" + string(kind) }
 
-func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule, now, started, graceUntil time.Time, paused bool) {
+func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule, now, graceUntil time.Time, paused bool) {
 	if sched == nil {
 		return
 	}
 	name := markName(j.Name, kind)
 	base := s.state.Mark(name)
 	if base.IsZero() {
-		// New job: start counting from now, do not run immediately.
-		base = started
+		// New job: start counting from now, do not run immediately. The job may have been
+		// added long after the scheduler started.
+		base = now
 		s.setMark(name, base)
 	}
 	next := sched.Next(base)
+	if !j.IsEnabled() {
+		// Forget occurrences missed while disabled: enabling the job is not a catch-up.
+		if !now.Before(next) {
+			s.setMark(name, now)
+		}
+		return
+	}
 	if now.Before(next) || paused || now.Before(graceUntil) {
 		return
 	}
@@ -149,7 +154,7 @@ func (s *Scheduler) Next(j config.Job, kind state.Kind, now time.Time) time.Time
 	if kind == state.KindRetention {
 		sched = j.RetentionSchedule
 	}
-	if sched == nil {
+	if sched == nil || !j.IsEnabled() {
 		return time.Time{}
 	}
 	base := s.state.Mark(markName(j.Name, kind))

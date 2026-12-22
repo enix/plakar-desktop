@@ -1,6 +1,6 @@
 # Spec — plakar-desktop prototype
 
-- Status: implemented (first iteration), pending desktop validation
+- Status: implemented (first iteration), pending desktop validation; followed by [phase 1](phase1-job-ui.md)
 - Date: 2026-12-22
 - Target: Linux (desktop / laptop), plakar CLI ≥ v1.1.8
 
@@ -102,7 +102,9 @@ ui:
   idle_timeout: 30m         # stop a plakar ui process 30 min after it was last opened from the tray (0: never)
 
 jobs:
-  - name: home
+  - name: home              # identifies the snapshots of the job (-job): do not change it afterwards
+    label: Home folder      # optional, displayed instead of the name
+    enabled: true           # false: keep the job but do not schedule it
     store: "@mys3"          # name of a store defined with `plakar store add`
     paths:
       - ~/Documents
@@ -167,11 +169,11 @@ Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls
 
 - Each job has a cron expression (local time).
 - `state` keeps, for each job, the time of the last scheduled run and of the last success.
-- The scheduler polls every 30 s instead of arming timers. For each job operation (backup, retention) it persists a "mark": the time the operation was last scheduled. The operation is due when the next cron occurrence after the mark is in the past. A new job starts counting from the app start (it does not run immediately).
+- The scheduler polls every 30 s instead of arming timers. For each job operation (backup, retention) it persists a "mark": the time the operation was last scheduled. The operation is due when the next cron occurrence after the mark is in the past. A new job starts counting from the moment the scheduler first sees it (it does not run immediately). A disabled job (`enabled: false`) is not scheduled, and occurrences missed while it was disabled are not caught up when it is enabled again.
 - **Catch-up**: an occurrence is considered missed when it is more than two ticks late (the machine was off or asleep, the app was not running, or the scheduler was paused). If `catch_up: true` the job is run once (not once per missed occurrence), otherwise it is skipped until the next occurrence.
 - **Grace delay**: nothing runs during the 2 minutes following startup or resume from sleep. Resume is detected from a wall-clock gap between two ticks (the monotonic clock stops during suspend), which needs no D-Bus integration.
 - "Pause" menu: 1 h / until tomorrow / indefinitely; jobs skipped during the pause are caught up on resume if `catch_up` is set.
-- "Back up now" runs all jobs (or a chosen job) immediately.
+- "Back up now" runs all enabled jobs, or a chosen job (even disabled), immediately.
 
 ## 8. State and history
 
@@ -196,7 +198,7 @@ Directory: `~/.local/state/plakar-desktop/`
 | `unknown` | never run |
 | `paused` | scheduler paused |
 
-The tray icon reflects the most severe state (order: failure > stale > warning > running > paused > ok > unknown); a running backup takes precedence in the icon.
+The tray icon reflects the most severe state (order: failure > stale > warning > running > paused > ok > unknown); a running backup takes precedence in the icon. Disabled jobs are ignored, and never reported as overdue.
 
 The icon is the official plakar logo (black disc, white mascot), unchanged, with a status badge in the bottom-right corner: green ✓ (ok), blue circular arrows (running), amber ! (warning), orange clock (stale), red ✕ (failure), grey pause bars (paused), light grey dots (unknown). A transparent ring is cut around the badge so it reads on any panel color, and a faint light outline keeps the black disc visible on dark panels. Icons are rendered at runtime (64 px) from the logo SVG (`internal/tray/assets/plakar-logo.svg`) with a pure-Go rasterizer; at 16–22 px the badge color carries the status, its symbol is only readable at larger sizes. `make icon-preview` writes a contact sheet of all icons.
 
@@ -303,10 +305,10 @@ Pending. GNOME does not show StatusNotifierItem icons natively: the "AppIndicato
 
 ## 14. Open questions
 
-1. Jobs based on `paths` (app config) or on plakar `sources` (`plakar source add`)? Sources maximize CLI compatibility, but how they are used with `backup` needs to be verified.
+1. ~~Jobs based on `paths` or on plakar `sources`~~ — resolved for phase 1: `paths`; sources may be supported later.
 2. ~~Identifying a job's snapshots~~ — resolved: `-job <job name>`, verified with `ls` and `prune`.
 3. ~~History format~~ — resolved: JSONL for the prototype.
-4. Should store options be exposed in the prototype (generic key=value editing through `plakar store set`)?
+4. ~~Should store options be exposed (generic key=value editing through `plakar store set`)?~~ — resolved: no, stores are configured with the plakar CLI.
 5. ~~Behavior when `plakar` is missing or too old~~ — resolved: degraded mode; the app keeps running and shows a critical notification (missing binary) or a warning (version older than v1.1.8).
 6. "Until tomorrow" pause currently ends at midnight; should it end at a configurable morning time instead?
 7. ~~Lifetime of `plakar ui` processes~~ — resolved: stopped 30 min (configurable) after they were last opened from the tray, and killed with the app (`Pdeathsig`). Measuring real browser activity would need a local HTTP relay; not planned for the prototype.

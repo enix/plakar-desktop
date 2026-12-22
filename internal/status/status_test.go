@@ -80,3 +80,10 @@ func TestAgo(t *testing.T) {
 		t.Error("zero time")
 	}
 }
+
+func TestAggregateIgnoresDisabledJobs(t *testing.T) {
+	s := Aggregate([]Job{{Name: "a", Level: OK}, {Name: "b", Level: Failure, Disabled: true}}, false, time.Now())
+	if s.Level != OK {
+		t.Errorf("level = %v, want ok", s.Level)
+	}
+}
