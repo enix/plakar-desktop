@@ -198,10 +198,11 @@ The tray icon reflects the most severe state (order: failure > stale > warning >
 
 ```
 ● Last backup: 2 h ago (home → @mys3)
-Datastores                    ▸ @mys3 (default) — jobs: home / @nas …
 ─────────────
 Back up now                   ▸ All / home / …
 Pause                         ▸ 1 h / Until tomorrow / Resume
+─────────────
+Datastores                    ▸ @mys3 (default) — jobs: home / @nas …
 ─────────────
 Jobs                          ▸ home: OK 2 h ago — next 14:00
 Last log                      (opens the file in the default editor)
@@ -220,7 +221,7 @@ Quit
 
 ## 10. `plakar ui` integration
 
-- `plakar ui` is not backend-specific, but it serves a single store per process (no store switcher in the UI). The tray therefore has a "Datastores" submenu, in its first section, listing every store: the stores of the plakar configuration (the `default` one is marked), stores referenced by jobs but missing from it, and — when no named default exists — plakar's implicit default store (`PLAKAR_REPOSITORY` or `~/.plakar`) as "Default store" (started without `at`). Each entry shows the jobs using the store.
+- `plakar ui` is not backend-specific, but it serves a single store per process (no store switcher in the UI). The tray therefore has a "Datastores" submenu, in its own section below the backup actions, listing every store: the stores of the plakar configuration (the `default` one is marked), stores referenced by jobs but missing from it, and — when no named default exists — plakar's implicit default store (`PLAKAR_REPOSITORY` or `~/.plakar`) as "Default store" (started without `at`). Each entry shows the jobs using the store.
 - Clicking a store starts (or reuses) a `plakar at @store ui -no-spawn -addr 127.0.0.1:<free port>` process. Errors (e.g. the store cannot be opened) are shown as notifications.
 - The list is built when the menu is built: stores added with `plakar store add` appear after "Reload configuration".
 - The full URL including `plakar_token` is read from the process output and opened with `xdg-open`.

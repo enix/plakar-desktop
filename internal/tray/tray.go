@@ -80,16 +80,6 @@ func (t *Tray) Build() {
 
 	t.header = systray.AddMenuItem("", "")
 	t.header.Disable()
-	stores := systray.AddMenuItem("Datastores", "Open a store in Plakar UI to browse and restore snapshots")
-	datastores := t.ctl.Datastores()
-	if len(datastores) == 0 {
-		stores.SetTitle("Datastores (none configured)")
-		stores.Disable()
-	}
-	for _, d := range datastores {
-		target, label := d.Target, d.Label
-		t.on(stores.AddSubMenuItem(d.Title(), "Open "+label+" in Plakar UI"), func() { t.ctl.LaunchUI(target) })
-	}
 	systray.AddSeparator()
 
 	backup := systray.AddMenuItem("Back up now", "Start a backup immediately")
@@ -110,6 +100,18 @@ func (t *Tray) Build() {
 	t.resume = systray.AddMenuItem("Resume", "Resume scheduled backups")
 	t.on(t.resume, t.ctl.Resume)
 
+	systray.AddSeparator()
+
+	stores := systray.AddMenuItem("Datastores", "Open a store in Plakar UI to browse and restore snapshots")
+	datastores := t.ctl.Datastores()
+	if len(datastores) == 0 {
+		stores.SetTitle("Datastores (none configured)")
+		stores.Disable()
+	}
+	for _, d := range datastores {
+		target, label := d.Target, d.Label
+		t.on(stores.AddSubMenuItem(d.Title(), "Open "+label+" in Plakar UI"), func() { t.ctl.LaunchUI(target) })
+	}
 	systray.AddSeparator()
 
 	jobs := systray.AddMenuItem("Jobs", "Status of each job")
