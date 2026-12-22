@@ -281,3 +281,17 @@ func TestFileChangedOnDisk(t *testing.T) {
 		t.Errorf("reload:\n%s", body)
 	}
 }
+
+func TestThemeSwitch(t *testing.T) {
+	_, _, b := start(t)
+	for _, p := range []string{"/", "/runs", "/preferences", "/jobs/new", "/jobs/edit?job=home", "/jobs/delete?job=home"} {
+		_, body := b.get(p)
+		script := strings.Index(body, `<script src="/static/theme.js"></script>`)
+		if script < 0 || script > strings.Index(body, "<body>") || !strings.Contains(body, `id="theme"`) {
+			t.Errorf("%s: no theme switch", p)
+		}
+	}
+	if code, body := b.get("/static/theme.js"); code != 200 || !strings.Contains(body, "data") {
+		t.Errorf("theme.js: %d", code)
+	}
+}

@@ -10,12 +10,18 @@
   --warn: light-dark(#935600, #f0ad3d);
   --bad: light-dark(#c0242c, #ff7f80);
 }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding: 12px max(20px, calc(50% - 460px)); border-bottom: 1px solid var(--line); background: var(--card); }
 header a { color: var(--text); text-decoration: none; }
-header nav { display: flex; gap: 20px; }
+header nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
 header nav a:hover { text-decoration: underline; }
+.theme { padding: 0; border: 0; background: none; }
+.theme:not([hidden]) { display: inline-flex; align-items: center; gap: 8px; }
+.theme::after { content: ""; width: 34px; height: 20px; border: 1px solid var(--muted); border-radius: 10px; background: radial-gradient(circle at 9px 50%, var(--muted) 6px, transparent 6.5px); }
+.theme[aria-checked=true]::after { border-color: var(--info); background: radial-gradient(circle at 23px 50%, #fff 6px, transparent 6.5px) var(--info); }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; }
 main { max-width: 960px; margin: auto; padding: 8px 20px 48px; }
 h1 { margin: 28px 0 12px; font-size: 20px; }

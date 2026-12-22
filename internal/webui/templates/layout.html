@@ -6,10 +6,11 @@
 <title>{{.}} – plakar-desktop</title>
 <link rel="icon" href="/static/logo.svg">
 <link rel="stylesheet" href="/static/style.css">
+<script src="/static/theme.js"></script>
 <script src="/static/app.js" defer></script>
 </head>
 <body>
-<header><a class="brand" href="/"><img src="/static/logo.svg" alt="" width="28" height="28"> plakar-desktop</a><nav><a href="/">Jobs</a><a href="/runs">History</a><a href="/preferences">Preferences</a></nav></header>
+<header><a class="brand" href="/"><img src="/static/logo.svg" alt="" width="28" height="28"> plakar-desktop</a><nav><a href="/">Jobs</a><a href="/runs">History</a><a href="/preferences">Preferences</a><button type="button" id="theme" class="theme" role="switch" aria-checked="false" hidden>Dark theme</button></nav></header>
 <main>
 {{end}}
 {{define "foot"}}</main>
