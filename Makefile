@@ -1,7 +1,7 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build test test-short lint run clean
+.PHONY: build test test-short lint run clean icon-preview
 
 build:
 	go build -trimpath -ldflags "$(LDFLAGS)" -o bin/plakar-desktop ./cmd/plakar-desktop
@@ -19,6 +19,12 @@ lint:
 
 run: build
 	./bin/plakar-desktop -v run
+
+# Writes bin/icon-preview.png: every tray icon at 64, 22 and 16 px on dark and light panels.
+icon-preview:
+	@mkdir -p bin
+	ICON_PREVIEW=$(CURDIR)/bin/icon-preview.png go test -count=1 -run TestIconPreview ./internal/tray
+	@echo bin/icon-preview.png
 
 clean:
 	rm -rf bin

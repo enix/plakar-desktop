@@ -196,7 +196,9 @@ Directory: `~/.local/state/plakar-desktop/`
 | `unknown` | never run |
 | `paused` | scheduler paused |
 
-The tray icon reflects the most severe state (order: failure > stale > warning > running > paused > ok > unknown), with `running` shown as an overlay (animated icon or badge).
+The tray icon reflects the most severe state (order: failure > stale > warning > running > paused > ok > unknown); a running backup takes precedence in the icon.
+
+The icon is the official plakar logo (black disc, white mascot), unchanged, with a status badge in the bottom-right corner: green ✓ (ok), blue circular arrows (running), amber ! (warning), orange clock (stale), red ✕ (failure), grey pause bars (paused), light grey dots (unknown). A transparent ring is cut around the badge so it reads on any panel color, and a faint light outline keeps the black disc visible on dark panels. Icons are rendered at runtime (64 px) from the logo SVG (`internal/tray/assets/plakar-logo.svg`) with a pure-Go rasterizer; at 16–22 px the badge color carries the status, its symbol is only readable at larger sizes. `make icon-preview` writes a contact sheet of all icons.
 
 ### Tray menu
 

@@ -1,6 +1,10 @@
 package tray
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/enix/plakar-desktop/internal/status"
+)
 
 func TestDatastoreTitle(t *testing.T) {
 	cases := map[string]Datastore{
@@ -17,10 +21,23 @@ func TestDatastoreTitle(t *testing.T) {
 
 func TestIconsRender(t *testing.T) {
 	for _, running := range []bool{false, true} {
-		for l := range levelColors {
+		for _, l := range []status.Level{status.Unknown, status.OK, status.Paused, status.Warning, status.Stale, status.Failure} {
 			if b := Icon(l, running); len(b) < 8 || string(b[1:4]) != "PNG" {
 				t.Errorf("icon %v/%v is not a PNG", l, running)
 			}
 		}
+	}
+	img := Render(BadgeFailure, 100)
+	// Center of the logo is the black disc or the white glyph: opaque.
+	if a := img.NRGBAAt(50, 30).A; a < 200 {
+		t.Errorf("logo not drawn (alpha %d)", a)
+	}
+	// Badge center is red-ish (the mark may be white, so probe the badge edge).
+	if p := img.NRGBAAt(75, 53); p.R < 180 || p.G > 90 || p.A < 200 {
+		t.Errorf("badge color = %+v", p)
+	}
+	// The ring around the badge is transparent.
+	if a := img.NRGBAAt(75, 47).A; a > 60 {
+		t.Errorf("cut ring not transparent (alpha %d)", a)
 	}
 }
