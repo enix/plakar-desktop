@@ -59,6 +59,7 @@ Dependencies: `fyne.io/systray`, `github.com/godbus/dbus/v5`, `github.com/robfig
 ## Working on the code
 
 - `make build` (outputs `bin/plakar-desktop`), `make test`, `make test-short` (skips integration tests), `make lint` (gofmt + go vet). Code must be gofmt-clean and pass `go vet` and the tests before committing.
+- Start plakar processes with `plakarcli.ProcAttr()` (new session + `Pdeathsig`), and start **and** wait for them from a single goroutine that holds `runtime.LockOSThread()` for the child's lifetime: Linux sends the parent-death signal when the starting thread exits, and Go may otherwise retire that thread while the child still runs.
 - Integration tests run the real `plakar` binary when it is in `PATH` (skipped otherwise), always on throwaway stores in `t.TempDir()` with an isolated `-cachedir`.
 - Unit tests that need plakar behavior use a fake `plakar` shell script (see `internal/plakarcli` and `internal/runner` tests).
 - To try the whole app without touching the real user configuration, point `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_RUNTIME_DIR` to a temporary directory (plakar honors `XDG_CONFIG_HOME` too), create a store there with `plakar store add`, and use `plakar-desktop run -no-tray`.

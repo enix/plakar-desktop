@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,10 +111,15 @@ func (r Result) Message() string {
 // (stdout and stderr) is written to out if it is not nil, and passed to onLine if it is
 // not nil. Cancelling ctx sends SIGINT, then SIGKILL after CancelGrace.
 func (c *Client) Run(ctx context.Context, args []string, out io.Writer, onLine func(string)) (Result, error) {
+	// Pdeathsig fires when the OS thread that started the child exits: keep this
+	// goroutine on its thread until the child is gone (see ProcAttr).
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
 	start := time.Now()
 	cmd := exec.CommandContext(ctx, c.binary(), args...)
 	cmd.Stdin = nil // /dev/null
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = ProcAttr()
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = c.grace()
 
@@ -180,6 +186,17 @@ func (c *Client) Run(ctx context.Context, args []string, out io.Writer, onLine f
 		}
 	}
 	return res, nil
+}
+
+// ProcAttr returns the process attributes for plakar children: a new session (no
+// controlling terminal, so plakar never prompts) and SIGTERM when the parent dies, so
+// that no plakar process outlives plakar-desktop, even after a crash or SIGKILL.
+//
+// Linux delivers the parent-death signal when the OS thread that forked the child
+// exits, not the whole process: callers must start and wait for the child from the same
+// goroutine, locked to its thread with runtime.LockOSThread for the child's lifetime.
+func ProcAttr() *syscall.SysProcAttr {
+	return &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
 }
 
 // Output runs a short command and returns its combined output.

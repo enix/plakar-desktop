@@ -2,10 +2,13 @@ package plakarcli
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -241,4 +244,49 @@ func TestIntegration(t *testing.T) {
 	if res.ExitCode != ExitNoInput {
 		t.Errorf("missing store: exit %d, want 66", res.ExitCode)
 	}
+}
+
+// TestPdeathsigHelper is the "parent" of TestPdeathsig: it starts a plakar child and
+// exits abruptly once the child is running.
+func TestPdeathsigHelper(t *testing.T) {
+	bin, pidfile := os.Getenv("PDEATH_BIN"), os.Getenv("PDEATH_PIDFILE")
+	if bin == "" {
+		t.Skip("helper process only")
+	}
+	c := &Client{Binary: bin}
+	go func() { _, _ = c.Run(context.Background(), nil, nil, nil) }()
+	for i := 0; i < 100; i++ {
+		if _, err := os.Stat(pidfile); err == nil {
+			os.Exit(0) // no cleanup: simulates a crash
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	os.Exit(2)
+}
+
+func TestPdeathsig(t *testing.T) {
+	dir := t.TempDir()
+	pidfile := filepath.Join(dir, "pid")
+	bin := fakePlakar(t, `echo $$ > `+pidfile+`.tmp; mv `+pidfile+`.tmp `+pidfile+`; exec sleep 30`)
+	helper := exec.Command(os.Args[0], "-test.run=^TestPdeathsigHelper$")
+	helper.Env = append(os.Environ(), "PDEATH_BIN="+bin, "PDEATH_PIDFILE="+pidfile)
+	if out, err := helper.CombinedOutput(); err != nil {
+		t.Fatalf("helper: %v\n%s", err, out)
+	}
+	data, err := os.ReadFile(pidfile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 150; i++ {
+		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("child %d survived its parent", pid)
 }

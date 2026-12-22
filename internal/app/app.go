@@ -154,8 +154,12 @@ func (a *App) loop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case now := <-t.C:
 			a.checkStale()
+			a.mu.Lock()
+			idle := a.cfg.UI.IdleTimeoutOrDefault()
+			a.mu.Unlock()
+			a.ui.StopIdle(now, idle)
 			a.refresh()
 		}
 	}

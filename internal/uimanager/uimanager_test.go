@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/enix/plakar-desktop/internal/plakarcli"
 )
@@ -67,5 +68,60 @@ func TestEnsureFailure(t *testing.T) {
 	m := New(&plakarcli.Client{Binary: "plakar", ExtraArgs: []string{"-cachedir", filepath.Join(dir, "cache")}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if _, err := m.ensure(filepath.Join(dir, "missing")); err == nil || !strings.Contains(err.Error(), "Store unreachable") {
 		t.Errorf("expected a store unreachable error, got %v", err)
+	}
+}
+
+func fakeUI(t *testing.T) *plakarcli.Client {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "plakar")
+	script := "#!/bin/sh\necho 'launching webUI at http://127.0.0.1:1?plakar_token=x'\nexec sleep 30\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return &plakarcli.Client{Binary: bin}
+}
+
+func TestStopIdle(t *testing.T) {
+	m := New(fakeUI(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer m.StopAll()
+	if _, err := m.ensure("@a"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.ensure("@b"); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.procs["@a"].lastOpen = time.Now().Add(-31 * time.Minute)
+	m.mu.Unlock()
+
+	m.StopIdle(time.Now(), 0) // disabled
+	if len(m.Running()) != 2 {
+		t.Fatalf("timeout 0 must not stop anything: %v", m.Running())
+	}
+	m.StopIdle(time.Now(), 30*time.Minute)
+	if got := m.Running(); len(got) != 1 || got[0] != "@b" {
+		t.Fatalf("running = %v, want [@b]", got)
+	}
+	// Reopening a stopped store starts a new process.
+	if _, err := m.ensure("@a"); err != nil || len(m.Running()) != 2 {
+		t.Fatalf("restart failed: %v %v", err, m.Running())
+	}
+}
+
+func TestEnsureRefreshesLastOpen(t *testing.T) {
+	m := New(fakeUI(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer m.StopAll()
+	if _, err := m.ensure("@a"); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.procs["@a"].lastOpen = time.Now().Add(-time.Hour)
+	m.mu.Unlock()
+	if _, err := m.ensure("@a"); err != nil {
+		t.Fatal(err)
+	}
+	m.StopIdle(time.Now(), 30*time.Minute)
+	if len(m.Running()) != 1 {
+		t.Fatal("reopened UI was stopped")
 	}
 }

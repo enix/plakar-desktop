@@ -98,6 +98,9 @@ notifications:
   on_failure: true
   stale_after: 72h          # alert if no successful backup within this duration
 
+ui:
+  idle_timeout: 30m         # stop a plakar ui process 30 min after it was last opened from the tray (0: never)
+
 jobs:
   - name: home
     store: "@mys3"          # name of a store defined with `plakar store add`
@@ -139,6 +142,7 @@ Rules:
 ### Execution constraints
 
 - The child process is started **without a TTY** (stdin closed, new session): if no passphrase is available through the configuration (`passphrase`, `passphrase_cmd`) or the environment, plakar fails instead of blocking on a prompt. This case is reported as "passphrase unavailable" (code 77).
+- Every plakar child gets `SIGTERM` when plakar-desktop dies, even on a crash or `SIGKILL` (Linux `Pdeathsig`), so no backup or `plakar ui` process is left orphaned. Linux sends that signal when the OS thread that started the child exits, so children are started and waited for from a goroutine locked to its OS thread (`runtime.LockOSThread`) for the child's whole lifetime.
 - The user's environment is passed through unchanged (allows `PLAKAR_PASSPHRASE`, AWS variables, etc.).
 - stdout/stderr are fully captured into one log file per run.
 - Without a TTY, plakar uses its text renderer (`-json` is only active on a terminal): the parser extracts the snapshot ID, duration, volumes and per-path errors (`KO ✘ path: err`). The **exit code is authoritative** for the status; parsing is informational only.
@@ -225,7 +229,7 @@ Quit
 - Clicking a store starts (or reuses) a `plakar at @store ui -no-spawn -addr 127.0.0.1:<free port>` process. Errors (e.g. the store cannot be opened) are shown as notifications.
 - The list is built when the menu is built: stores added with `plakar store add` appear after "Reload configuration".
 - The full URL including `plakar_token` is read from the process output and opened with `xdg-open`.
-- One process per target store, stopped when the app exits or after inactivity (`POST /api/quit` or signal).
+- One process per store. It is stopped (SIGINT, then SIGKILL after 5 s) when the app exits, or `ui.idle_timeout` (default 30 min, 0 disables) after it was last opened from the tray: the app does not see browser traffic, so opening the store again from the tray resets the timer, and a stopped UI is restarted on the next click. Closing the browser tab does not stop it. The "Quit" button of plakar's web UI also stops the process; the app notices and starts a new one on the next click.
 - This UI allows browsing snapshots and previewing / downloading files and directories; it is the prototype's "restore" feature.
 
 ## 11. Startup and application CLI
@@ -303,4 +307,4 @@ Pending. GNOME does not show StatusNotifierItem icons natively: the "AppIndicato
 4. Should store options be exposed in the prototype (generic key=value editing through `plakar store set`)?
 5. ~~Behavior when `plakar` is missing or too old~~ — resolved: degraded mode; the app keeps running and shows a critical notification (missing binary) or a warning (version older than v1.1.8).
 6. "Until tomorrow" pause currently ends at midnight; should it end at a configurable morning time instead?
-7. `plakar ui` processes are only stopped when the app exits; is an inactivity timeout needed?
+7. ~~Lifetime of `plakar ui` processes~~ — resolved: stopped 30 min (configurable) after they were last opened from the tray, and killed with the app (`Pdeathsig`). Measuring real browser activity would need a local HTTP relay; not planned for the prototype.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -36,9 +37,10 @@ type Manager struct {
 }
 
 type proc struct {
-	cmd  *exec.Cmd
-	url  string
-	done chan struct{}
+	cmd      *exec.Cmd
+	url      string
+	done     chan struct{}
+	lastOpen time.Time
 }
 
 // New creates a manager.
@@ -53,13 +55,51 @@ func (m *Manager) SetClient(c *plakarcli.Client) {
 	m.client = c
 }
 
-// Open starts (or reuses) the UI for a store and opens it in the browser.
+// Open starts (or reuses) the UI for a store and opens it in the browser. It resets the
+// store's idle timer (see StopIdle).
 func (m *Manager) Open(store string) error {
 	url, err := m.ensure(store)
 	if err != nil {
 		return err
 	}
 	return OpenURL(url)
+}
+
+// StopIdle stops the UI processes that were last opened more than timeout ago. The app
+// cannot see browser activity, so "idle" means "not opened from the tray since".
+// A zero or negative timeout disables it.
+func (m *Manager) StopIdle(now time.Time, timeout time.Duration) {
+	if timeout <= 0 {
+		return
+	}
+	m.mu.Lock()
+	idle := map[string]*proc{}
+	for store, p := range m.procs {
+		if now.Sub(p.lastOpen) > timeout {
+			idle[store] = p
+			delete(m.procs, store)
+		}
+	}
+	m.mu.Unlock()
+	for store, p := range idle {
+		m.log.Info("stopping idle plakar ui", "store", store, "idle_timeout", timeout)
+		m.stop(store, p)
+	}
+}
+
+// Running returns the stores that currently have a UI process.
+func (m *Manager) Running() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for store, p := range m.procs {
+		select {
+		case <-p.done:
+		default:
+			out = append(out, store)
+		}
+	}
+	return out
 }
 
 func (m *Manager) ensure(store string) (string, error) {
@@ -69,6 +109,7 @@ func (m *Manager) ensure(store string) (string, error) {
 		case <-p.done:
 			delete(m.procs, store)
 		default:
+			p.lastOpen = time.Now()
 			m.mu.Unlock()
 			return p.url, nil
 		}
@@ -83,14 +124,33 @@ func (m *Manager) ensure(store string) (string, error) {
 	args := client.Args(store, "ui", "-no-spawn", "-addr", fmt.Sprintf("127.0.0.1:%d", port))
 	cmd := exec.Command(client.BinaryPath(), args...)
 	cmd.Stdin = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = plakarcli.ProcAttr()
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
-	if err := cmd.Start(); err != nil {
+
+	// Start and wait from one goroutine locked to its OS thread, so that the
+	// parent-death signal is only sent when plakar-desktop itself dies.
+	p := &proc{cmd: cmd, done: make(chan struct{})}
+	started := make(chan error, 1)
+	waitErr := make(chan error, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := cmd.Start(); err != nil {
+			pw.Close()
+			started <- err
+			return
+		}
+		started <- nil
+		err := cmd.Wait()
+		pw.Close()
+		close(p.done)
+		waitErr <- err
+	}()
+	if err := <-started; err != nil {
 		return "", fmt.Errorf("start plakar ui: %w", err)
 	}
 
-	p := &proc{cmd: cmd, done: make(chan struct{})}
 	urlCh := make(chan string, 1)
 	var lastLines []string
 	var linesMu sync.Mutex
@@ -113,17 +173,10 @@ func (m *Manager) ensure(store string) (string, error) {
 		}
 		_, _ = io.Copy(io.Discard, pr)
 	}()
-	waitErr := make(chan error, 1)
-	go func() {
-		err := cmd.Wait()
-		pw.Close()
-		close(p.done)
-		waitErr <- err
-	}()
-
 	select {
 	case url := <-urlCh:
 		p.url = url
+		p.lastOpen = time.Now()
 		m.mu.Lock()
 		m.procs[store] = p
 		m.mu.Unlock()
@@ -155,15 +208,19 @@ func (m *Manager) StopAll() {
 	m.procs = map[string]*proc{}
 	m.mu.Unlock()
 	for store, p := range procs {
-		_ = p.cmd.Process.Signal(os.Interrupt)
-		select {
-		case <-p.done:
-		case <-time.After(5 * time.Second):
-			_ = p.cmd.Process.Kill()
-			<-p.done
-		}
-		m.log.Info("plakar ui stopped", "store", store)
+		m.stop(store, p)
 	}
+}
+
+func (m *Manager) stop(store string, p *proc) {
+	_ = p.cmd.Process.Signal(os.Interrupt)
+	select {
+	case <-p.done:
+	case <-time.After(5 * time.Second):
+		_ = p.cmd.Process.Kill()
+		<-p.done
+	}
+	m.log.Info("plakar ui stopped", "store", store)
 }
 
 func freePort() (int, error) {

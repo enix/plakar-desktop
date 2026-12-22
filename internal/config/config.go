@@ -22,12 +22,31 @@ const CurrentVersion = 1
 // DefaultStaleAfter is used when notifications.stale_after is not set.
 const DefaultStaleAfter = 72 * time.Hour
 
+// DefaultUIIdleTimeout is used when ui.idle_timeout is not set.
+const DefaultUIIdleTimeout = 30 * time.Minute
+
 // Config is the root of config.yml.
 type Config struct {
 	Version       int           `yaml:"version"`
 	Plakar        Plakar        `yaml:"plakar"`
 	Notifications Notifications `yaml:"notifications"`
+	UI            UI            `yaml:"ui"`
 	Jobs          []Job         `yaml:"jobs"`
+}
+
+// UI holds settings of the plakar web UI processes started from the tray.
+type UI struct {
+	// IdleTimeout stops a `plakar ui` process this long after it was last opened from
+	// the tray. 0 disables it; unset means DefaultUIIdleTimeout.
+	IdleTimeout *time.Duration `yaml:"idle_timeout"`
+}
+
+// IdleTimeoutOrDefault returns the effective idle timeout (0 means disabled).
+func (u UI) IdleTimeoutOrDefault() time.Duration {
+	if u.IdleTimeout == nil {
+		return DefaultUIIdleTimeout
+	}
+	return *u.IdleTimeout
 }
 
 // Plakar holds how the plakar binary is invoked.
@@ -131,6 +150,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Notifications.StaleAfter < 0 {
 		return errors.New("notifications.stale_after must be positive")
+	}
+	if c.UI.IdleTimeout != nil && *c.UI.IdleTimeout < 0 {
+		return errors.New("ui.idle_timeout must be positive or 0 (disabled)")
 	}
 
 	var errs []error
@@ -250,6 +272,9 @@ notifications:
   on_success: false
   on_failure: true
   stale_after: 72h        # warn when no backup succeeded within this duration
+
+ui:
+  idle_timeout: 30m       # stop a plakar ui process 30 min after it was last opened from the tray (0: never)
 
 jobs: []
 # jobs:

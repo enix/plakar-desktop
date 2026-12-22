@@ -37,6 +37,9 @@ jobs:
 	if !cfg.Notifications.NotifyOnFailure() {
 		t.Error("on_failure should default to true")
 	}
+	if cfg.UI.IdleTimeoutOrDefault() != DefaultUIIdleTimeout {
+		t.Errorf("idle timeout = %v", cfg.UI.IdleTimeoutOrDefault())
+	}
 	j := cfg.Jobs[0]
 	if j.Store != "@mystore" {
 		t.Errorf("store = %q, want @mystore", j.Store)
@@ -49,6 +52,25 @@ jobs:
 	}
 	if j.BackupSchedule == nil || j.RetentionSchedule == nil {
 		t.Error("schedules not parsed")
+	}
+}
+
+func TestUIIdleTimeout(t *testing.T) {
+	for doc, want := range map[string]time.Duration{
+		"ui: {idle_timeout: 10m}": 10 * time.Minute,
+		"ui: {idle_timeout: 0s}":  0,
+		"ui: {}":                  DefaultUIIdleTimeout,
+	} {
+		cfg, err := Parse([]byte(doc))
+		if err != nil {
+			t.Fatalf("%s: %v", doc, err)
+		}
+		if got := cfg.UI.IdleTimeoutOrDefault(); got != want {
+			t.Errorf("%s: got %v want %v", doc, got, want)
+		}
+	}
+	if _, err := Parse([]byte("ui: {idle_timeout: -1m}")); err == nil {
+		t.Error("negative idle_timeout accepted")
 	}
 }
 
