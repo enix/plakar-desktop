@@ -59,7 +59,7 @@ make lint
    ```sh
    bin/plakar-desktop run              # tray + scheduler
    bin/plakar-desktop install-autostart
-   bin/plakar-desktop configure        # jobs, run history and logs in the browser (also "Configure…" in the tray)
+   bin/plakar-desktop configure        # jobs, history, logs and preferences in the browser (also "Configure…" in the tray)
    bin/plakar-desktop status           # from another terminal
    bin/plakar-desktop backup-now home
    ```

@@ -13,6 +13,8 @@ import (
 	"github.com/enix/plakar-desktop/internal/config"
 )
 
+const conflictMessage = "The configuration file was changed by something else in the meantime. Nothing was saved and your input is kept: save again to apply it to the current file."
+
 // commonPatterns are proposed as exclusions.
 var commonPatterns = []string{"node_modules/", ".venv/", "__pycache__/", ".cache/", ".local/share/Trash/", "*.tmp"}
 
@@ -200,7 +202,7 @@ func (s *Server) saveJob(isNew bool) http.HandlerFunc {
 		switch {
 		case errors.Is(err, config.ErrConflict):
 			code = http.StatusConflict
-			p.Error = "The configuration file was changed by something else in the meantime. Nothing was saved and your input is kept: save again to apply it to the current file."
+			p.Error = conflictMessage
 			if snap, err := s.backend.ReadConfig(); err == nil {
 				p.Revision = snap.Revision
 			}

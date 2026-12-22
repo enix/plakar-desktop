@@ -16,12 +16,11 @@ Create, edit, disable and delete backup jobs from a graphical interface instead 
 | Datastores | read-only, taken from the plakar configuration | plakar's configuration is the source of truth |
 | What a job backs up | `paths`; plakar sources may come later | keeps the current job format |
 | Retention policies | select an existing plakar policy; creation stays in the CLI | same rule as datastores |
-| Scope | jobs first, then the run history and logs (step 4); preferences come afterwards | smaller first usable version |
+| Scope | jobs first, then the run history and logs (step 4) and the preferences (step 5) | smaller first usable version |
 
 ### Out of scope
 
 - Creating or changing stores, sources and policies.
-- Editing of the application preferences (`notifications`, `ui`, `logs`, `plakar`): next iteration.
 - Remote access: the UI is only reachable from the local machine.
 
 ## 3. Configuration file
@@ -78,7 +77,7 @@ Without any store, the page explains how to create one with `plakar store add` a
 
 ### Run history and logs
 
-Each job has a "History" page listing its backup and retention runs, newest first, 50 per page: start time, operation, what started it, result, duration, amount written. Runs in progress come first. "History of all jobs" also covers deleted jobs. The history holds at least the last 1000 runs started by the application, and runs with errors for `logs.keep_errors_days` (one year by default); backups made directly with the plakar CLI are not listed.
+Each job has a "History" page listing its backup and retention runs, newest first, 50 per page: start time, operation, what started it, result, duration, amount written. Runs in progress come first. The "History" page of the header covers all jobs, including deleted jobs. The history holds at least the last 1000 runs started by the application, and runs with errors for `logs.keep_errors_days` (one year by default); backups made directly with the plakar CLI are not listed.
 
 Each run has a page with its details and its log. The log of a run in progress is refreshed every 5 seconds. plakar writes one line per file, so logs can be very long:
 
@@ -86,6 +85,19 @@ Each run has a page with its details and its log. The log of a run in progress i
 - "Hide files without error" filters out the `OK ✓` lines over the whole log, which leaves the errors and the summary.
 
 Logs are deleted before the history (see the [prototype](prototype.md) §8); the page of a run says when its log is gone. A failed job links to the log of its last run from the job list. Logs are found through the history: the browser sends the ID of a run, never a path.
+
+### Preferences
+
+Edits the other sections of `config.yml` with the same writing rules as jobs; a setting left at its default is not added to the file.
+
+| Section | Settings |
+|---|---|
+| Notifications | on success, on failure, delay after which a backup is overdue |
+| Logs | successful runs kept per job, age and total size kept for runs with errors |
+| Plakar UI | delay before an unused `plakar ui` process is stopped, 0 to never stop it |
+| Plakar command | binary (checked when it changes), global options, one per line |
+
+Changes apply as soon as they are saved, except the log retention, which is applied after the next run or at the next start.
 
 ### Job editor
 
@@ -115,6 +127,7 @@ When the schedule of a job changes, or when a job is removed and added again, wh
 | 2. Web server and job list (done) | server, session, security checks, tray and CLI entry points, job list with its actions except edit and duplicate | jobs can be run, disabled and deleted from the browser |
 | 3. Job editor (done) | form (new, edit, duplicate), schedule preview, folder chooser, first-launch page | a new user with a store creates a working job without opening the YAML file |
 | 4. Run history and logs (done) | history per job and for all jobs, log of each run, log retention that favours errors | the cause of a failed backup can be read from the browser |
+| 5. Preferences (done) | `notifications`, `logs`, `ui` and `plakar` sections | every setting of `config.yml` can be changed from the browser |
 
 ## 7. Open questions
 

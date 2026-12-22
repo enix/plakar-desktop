@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -92,10 +93,12 @@ func Edit(path, rev string, fn func(*Editor) error) (string, error) {
 	return Revision(out), nil
 }
 
-// Editor changes the jobs of a configuration document.
+// Editor changes the jobs and preferences of a configuration document.
 type Editor struct {
 	root *yaml.Node // top-level mapping
-	jobs []Job      // expected result, compared with the encoded document
+	// Expected result, compared with the encoded document.
+	settings Settings
+	jobs     []Job
 }
 
 // AddJob appends a job.
@@ -176,6 +179,96 @@ func (e *Editor) Job(name string) (Job, bool) {
 	return Job{}, false
 }
 
+// Settings returns the preferences as written in the file.
+func (e *Editor) Settings() Settings { return e.settings }
+
+// UpdateSettings replaces the preferences.
+func (e *Editor) UpdateSettings(s Settings) error {
+	checked := s
+	if err := checked.validate(); err != nil {
+		return err
+	}
+	old := e.settings
+	type field struct {
+		key      string
+		old, new any
+	}
+	for _, section := range []struct {
+		key    string
+		fields []field
+	}{
+		{"plakar", []field{
+			{"binary", old.Plakar.Binary, s.Plakar.Binary},
+			{"extra_args", old.Plakar.ExtraArgs, s.Plakar.ExtraArgs},
+		}},
+		{"notifications", []field{
+			{"on_success", old.Notifications.OnSuccess, s.Notifications.OnSuccess},
+			{"on_failure", old.Notifications.OnFailure, s.Notifications.OnFailure},
+			{"stale_after", formatDuration(&old.Notifications.StaleAfter), formatDuration(&s.Notifications.StaleAfter)},
+		}},
+		{"ui", []field{
+			{"idle_timeout", formatDuration(old.UI.IdleTimeout), formatDuration(s.UI.IdleTimeout)},
+		}},
+		{"logs", []field{
+			{"keep_successful", old.Logs.KeepSuccessful, s.Logs.KeepSuccessful},
+			{"keep_errors_days", old.Logs.KeepErrorsDays, s.Logs.KeepErrorsDays},
+			{"max_errors_size_mb", old.Logs.MaxErrorsSizeMB, s.Logs.MaxErrorsSizeMB},
+		}},
+	} {
+		if !slices.ContainsFunc(section.fields, func(f field) bool { return !reflect.DeepEqual(f.old, f.new) }) {
+			continue
+		}
+		n, err := e.sectionNode(section.key)
+		if err != nil {
+			return err
+		}
+		for _, f := range section.fields {
+			if err := setKey(n, f.key, f.old, f.new); err != nil {
+				return err
+			}
+		}
+	}
+	e.settings = s
+	return nil
+}
+
+// formatDuration writes durations as people do ("72h", not "72h0m0s"); nil gives "".
+func formatDuration(d *time.Duration) string {
+	if d == nil {
+		return ""
+	}
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
+}
+
+// sectionNode returns a top-level mapping, creating it if it is missing or null.
+func (e *Editor) sectionNode(key string) (*yaml.Node, error) {
+	i := keyIndex(e.root, key)
+	if i < 0 {
+		i = insertIndex(e.root, key)
+		e.root.Content = slices.Insert(e.root.Content, i,
+			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key},
+			&yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
+	}
+	n := e.root.Content[i+1]
+	if n.Kind == yaml.ScalarNode && n.Tag == "!!null" {
+		n.Kind, n.Tag, n.Value = yaml.MappingNode, "!!map", ""
+	}
+	if n.Kind != yaml.MappingNode {
+		return nil, ErrNotEditable
+	}
+	if len(n.Content) == 0 {
+		n.Style = 0 // "{}" becomes a block mapping
+	}
+	return n, nil
+}
+
 func (e *Editor) index(name string) int {
 	for i := range e.jobs {
 		if e.jobs[i].Name == name {
@@ -247,7 +340,7 @@ func setKey(m *yaml.Node, key string, old, val any) error {
 		return nil
 	}
 	i := keyIndex(m, key)
-	if isEmpty(val) {
+	if _, isBool := val.(bool); isEmpty(val) && !(isBool && i >= 0) {
 		if i >= 0 {
 			m.Content = append(m.Content[:i], m.Content[i+2:]...)
 		}
@@ -286,12 +379,19 @@ func setKey(m *yaml.Node, key string, old, val any) error {
 // jobKeys is the order in which the keys of a job are written.
 var jobKeys = []string{"name", "label", "enabled", "store", "paths", "ignore", "ignore_file", "tags", "schedule", "catch_up", "check", "retention"}
 
+// rootKeys is the order of the top-level keys.
+var rootKeys = []string{"version", "plakar", "notifications", "ui", "logs", "jobs"}
+
 // insertIndex returns where to add a key: before the first key that follows it in
-// jobKeys, or at the end.
+// jobKeys or rootKeys, or at the end.
 func insertIndex(m *yaml.Node, key string) int {
-	if rank := slices.Index(jobKeys, key); rank >= 0 {
+	order := jobKeys
+	if slices.Contains(rootKeys, key) {
+		order = rootKeys
+	}
+	if rank := slices.Index(order, key); rank >= 0 {
 		for i := 0; i+1 < len(m.Content); i += 2 {
-			if slices.Index(jobKeys, m.Content[i].Value) > rank {
+			if slices.Index(order, m.Content[i].Value) > rank {
 				return i
 			}
 		}
@@ -356,7 +456,7 @@ func edit(data []byte, keepBlank bool, fn func(*Editor) error) ([]byte, error) {
 		return nil, ErrNotEditable
 	}
 
-	e := &Editor{root: doc.Content[0], jobs: cfg.Jobs}
+	e := &Editor{root: doc.Content[0], settings: cfg.Settings, jobs: cfg.Jobs}
 	if err := fn(e); err != nil {
 		return nil, err
 	}
@@ -383,7 +483,7 @@ func edit(data []byte, keepBlank bool, fn func(*Editor) error) ([]byte, error) {
 	if err != nil {
 		return nil, ErrNotEditable
 	}
-	cfg.Jobs = e.jobs
+	cfg.Settings, cfg.Jobs = e.settings, e.jobs
 	if !sameConfig(got, cfg) {
 		return nil, ErrNotEditable
 	}

@@ -21,7 +21,7 @@ plakar-desktop is a desktop application (tray icon, cron-like scheduler, notific
 4. **Backends are generic.** Stores are referenced by name (`@name`); the app must not contain backend-specific logic (s3, sftp, …) and relies on plugins already installed by the user. Plugin installation is out of scope for the prototype.
 5. **Wrap the `plakar` binary, do not embed kloset** (for the prototype).
 6. **App-specific state is kept separate**: configuration in `~/.config/plakar-desktop/`, history and logs in `~/.local/state/plakar-desktop/`, runtime socket in `$XDG_RUNTIME_DIR`.
-7. **Browsing and restore use plakar's built-in UI** (`plakar at @store ui -no-spawn`) in the prototype; the app's own web UI (phase 1) only configures jobs and shows their runs and logs.
+7. **Browsing and restore use plakar's built-in UI** (`plakar at @store ui -no-spawn`) in the prototype; the app's own web UI (phase 1) only configures jobs and preferences, and shows runs and logs.
 
 ## plakar facts worth knowing
 
@@ -43,7 +43,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 |---|---|
 | `cmd/plakar-desktop` | entry point and subcommands (`run`, `status`, `backup-now`, `configure`, `reload`, `install-autostart`, `version`) |
 | `internal/app` | wires everything; implements the tray controller, the IPC handler and runner events; notification rules |
-| `internal/config` | `config.yml` loading, defaults and validation (cron parsing, path expansion, `@store` normalization); `Read` / `Edit` change jobs in the file while keeping comments and layout |
+| `internal/config` | `config.yml` loading, defaults and validation (cron parsing, path expansion, `@store` normalization); `Read` / `Edit` change jobs and preferences in the file while keeping comments and layout |
 | `internal/plakarcli` | runs plakar without a TTY, parses text output, exit code messages, reads store names from `stores.yml` |
 | `internal/runner` | per-store serialized task queue, backup / retention (prune + maintenance) sequences, run logs |
 | `internal/scheduler` | 30 s polling scheduler with persisted marks, catch-up, grace delay after startup / resume |
@@ -52,7 +52,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 | `internal/notify` | `org.freedesktop.Notifications` over D-Bus (logs only when unavailable) |
 | `internal/tray` | `fyne.io/systray` menu and generated PNG icons |
 | `internal/uimanager` | `plakar ui -no-spawn` processes and `xdg-open` |
-| `internal/webui` | job configuration and run history UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
+| `internal/webui` | job, preferences and run history UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
 | `internal/portal` | native folder chooser (`org.freedesktop.portal.FileChooser` over D-Bus) |
 | `internal/ipc` | HTTP over the Unix socket `$XDG_RUNTIME_DIR/plakar-desktop.sock` |
 

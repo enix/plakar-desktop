@@ -1,0 +1,65 @@
+{{template "head" "Preferences"}}
+<h1>Preferences</h1>
+{{with .Error}}<p class="banner error" role="alert">{{.}}</p>{{end}}
+{{if .Errors}}<p class="banner error" role="alert">Some settings need to be corrected.</p>{{end}}
+<form class="editor" method="post" action="/preferences" novalidate>
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+
+<h2>Notifications</h2>
+<div class="field">
+<label><input type="checkbox" name="on_failure" value="1"{{if .Form.OnFailure}} checked{{end}}> When a backup fails or completes with errors</label>
+<label><input type="checkbox" name="on_success" value="1"{{if .Form.OnSuccess}} checked{{end}}> When a backup succeeds</label>
+</div>
+<div class="field">
+<label for="stale_after">Warn when a job has had no successful backup for</label>
+<div class="row"><input type="number" id="stale_after" name="stale_after" min="1" value="{{.Form.StaleAfter.Value}}"> <select name="stale_after.unit" aria-label="Unit">{{range .Form.StaleAfter.Units}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select></div>
+{{template "error" (index .Errors "notifications.stale_after")}}
+</div>
+
+<h2>Logs</h2>
+<div class="field">
+<label for="keep_successful">Logs of successful runs to keep, per job</label>
+<div class="row"><input type="number" id="keep_successful" name="keep_successful" min="0" value="{{.Form.KeepSuccessful}}"></div>
+{{template "error" (index .Errors "logs.keep_successful")}}
+</div>
+<div class="field">
+<label for="keep_errors_days">Days to keep runs with errors and their logs</label>
+<div class="row"><input type="number" id="keep_errors_days" name="keep_errors_days" min="1" max="36500" value="{{.Form.ErrorsDays}}"></div>
+{{template "error" (index .Errors "logs.keep_errors_days")}}
+</div>
+<div class="field">
+<label for="max_errors_size_mb">Maximum total size of these logs, in MB</label>
+<div class="row"><input type="number" id="max_errors_size_mb" name="max_errors_size_mb" min="1" max="1048576" value="{{.Form.ErrorsMB}}"></div>
+<p class="hint">Beyond it, the oldest are deleted first.</p>
+{{template "error" (index .Errors "logs.max_errors_size_mb")}}
+</div>
+<p class="hint">Logs beyond these limits are deleted for good after the next run, or at the next start.</p>
+
+<h2>Plakar UI</h2>
+<div class="field">
+<label for="idle_timeout">Stop Plakar UI after</label>
+<div class="row"><input type="number" id="idle_timeout" name="idle_timeout" min="0" value="{{.Form.IdleTimeout.Value}}"> <select name="idle_timeout.unit" aria-label="Unit">{{range .Form.IdleTimeout.Units}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Text}}</option>{{end}}</select></div>
+<p class="hint">Counted from the last time it was opened from plakar-desktop. 0 never stops it.</p>
+{{template "error" (index .Errors "ui.idle_timeout")}}
+</div>
+
+<h2>Plakar command</h2>
+<div class="field">
+<label for="binary">Command name or full path</label>
+<input id="binary" name="binary" value="{{.Form.Binary}}" spellcheck="false">
+{{template "error" (index .Errors "plakar.binary")}}
+</div>
+<div class="field">
+<label for="extra_args">Global options</label>
+<textarea id="extra_args" name="extra_args" rows="3" spellcheck="false">{{.Form.ExtraArgs}}</textarea>
+<p class="hint">Passed to every plakar command. One argument per line: an option and its value go on two lines.</p>
+</div>
+
+<div class="actions">
+<button class="primary">Save</button>
+<a class="button" href="/">Cancel</a>
+</div>
+<p class="hint">Stored in <code>{{.ConfigPath}}</code>.</p>
+</form>
+{{template "foot"}}

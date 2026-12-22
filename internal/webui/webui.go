@@ -174,6 +174,8 @@ func (s *Server) Handler() http.Handler {
 	pages.HandleFunc("POST /jobs/enable", s.enableJob)
 	pages.HandleFunc("POST /jobs/backup", s.backupJob)
 	pages.HandleFunc("POST /datastores/open", s.openDatastore)
+	pages.HandleFunc("GET /preferences", s.showPreferences)
+	pages.HandleFunc("POST /preferences", s.savePreferences)
 	pages.HandleFunc("GET /runs", s.listRuns)
 	pages.HandleFunc("GET /runs/log", s.showLog)
 	pages.HandleFunc("GET /runs/raw", s.rawLog)
@@ -324,14 +326,15 @@ type listPage struct {
 
 // notices are selected by the "ok" query parameter after a redirect.
 var notices = map[string]string{
-	"backup":   "Backup requested.",
-	"created":  "Job created. Its first backup runs at the next scheduled time, or with “Back up now”.",
-	"saved":    "Job saved.",
-	"enabled":  "Job enabled.",
-	"disabled": "Job disabled: it is no longer scheduled.",
-	"deleted":  "Job deleted. Its snapshots are still in the datastore.",
-	"reloaded": "Configuration reloaded.",
-	"opening":  "Opening Plakar UI in a new tab, this can take a moment…",
+	"backup":      "Backup requested.",
+	"created":     "Job created. Its first backup runs at the next scheduled time, or with “Back up now”.",
+	"saved":       "Job saved.",
+	"preferences": "Preferences saved.",
+	"enabled":     "Job enabled.",
+	"disabled":    "Job disabled: it is no longer scheduled.",
+	"deleted":     "Job deleted. Its snapshots are still in the datastore.",
+	"reloaded":    "Configuration reloaded.",
+	"opening":     "Opening Plakar UI in a new tab, this can take a moment…",
 }
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request) {

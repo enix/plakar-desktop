@@ -28,12 +28,50 @@ const DefaultUIIdleTimeout = 30 * time.Minute
 
 // Config is the root of config.yml.
 type Config struct {
-	Version       int           `yaml:"version"`
+	Version  int `yaml:"version"`
+	Settings `yaml:",inline"`
+	Jobs     []Job `yaml:"jobs"`
+}
+
+// Settings are the preferences of the application, i.e. everything but the jobs.
+type Settings struct {
 	Plakar        Plakar        `yaml:"plakar"`
 	Notifications Notifications `yaml:"notifications"`
 	UI            UI            `yaml:"ui"`
 	Logs          Logs          `yaml:"logs"`
-	Jobs          []Job         `yaml:"jobs"`
+}
+
+// validate applies defaults; the error, if any, is a FieldErrors.
+func (s *Settings) validate() error {
+	var errs FieldErrors
+	fail := func(field, message string) {
+		errs = append(errs, FieldError{Field: field, Message: field + " " + message})
+	}
+	if s.Plakar.Binary == "" {
+		s.Plakar.Binary = "plakar"
+	}
+	if s.Notifications.StaleAfter == 0 {
+		s.Notifications.StaleAfter = DefaultStaleAfter
+	}
+	if s.Notifications.StaleAfter < 0 {
+		fail("notifications.stale_after", "must be positive")
+	}
+	if s.UI.IdleTimeout != nil && *s.UI.IdleTimeout < 0 {
+		fail("ui.idle_timeout", "must be positive or 0 (disabled)")
+	}
+	if s.Logs.Successful() < 0 {
+		fail("logs.keep_successful", "must be 0 or more")
+	}
+	if d := s.Logs.ErrorsDays(); d < 1 || d > 36500 {
+		fail("logs.keep_errors_days", "must be between 1 and 36500")
+	}
+	if n := s.Logs.ErrorsSizeMB(); n < 1 || n > 1<<20 {
+		fail("logs.max_errors_size_mb", "must be between 1 and 1048576")
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	return nil
 }
 
 // Logs holds how long the logs of runs are kept.
@@ -188,26 +226,8 @@ func (c *Config) Validate() error {
 	if c.Version != CurrentVersion {
 		return fmt.Errorf("unsupported config version %d (expected %d)", c.Version, CurrentVersion)
 	}
-	if c.Plakar.Binary == "" {
-		c.Plakar.Binary = "plakar"
-	}
-	if c.Notifications.StaleAfter == 0 {
-		c.Notifications.StaleAfter = DefaultStaleAfter
-	}
-	if c.Notifications.StaleAfter < 0 {
-		return errors.New("notifications.stale_after must be positive")
-	}
-	if c.UI.IdleTimeout != nil && *c.UI.IdleTimeout < 0 {
-		return errors.New("ui.idle_timeout must be positive or 0 (disabled)")
-	}
-	if c.Logs.Successful() < 0 {
-		return errors.New("logs.keep_successful must be 0 or more")
-	}
-	if d := c.Logs.ErrorsDays(); d < 1 || d > 36500 {
-		return errors.New("logs.keep_errors_days must be between 1 and 36500")
-	}
-	if n := c.Logs.ErrorsSizeMB(); n < 1 || n > 1<<20 {
-		return errors.New("logs.max_errors_size_mb must be between 1 and 1048576")
+	if err := c.Settings.validate(); err != nil {
+		return err
 	}
 
 	var errs []error
@@ -226,13 +246,13 @@ func (c *Config) Validate() error {
 	return errors.Join(errs...)
 }
 
-// FieldError is a validation error of one setting of a job.
+// FieldError is a validation error of one setting.
 type FieldError struct {
-	Field   string // YAML key, e.g. "schedule" or "retention.policy"
+	Field   string // YAML key, e.g. "schedule" or "logs.keep_successful"
 	Message string
 }
 
-// FieldErrors lists everything wrong with a job.
+// FieldErrors lists everything wrong with a job, or with the preferences.
 type FieldErrors []FieldError
 
 func (e FieldErrors) Error() string {

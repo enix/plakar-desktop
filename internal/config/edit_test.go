@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const editable = `# My laptop
@@ -229,5 +230,70 @@ func TestEditFollowsSymlinkAndKeepsMode(t *testing.T) {
 	}
 	if len(mustRead(t, target).Config.Jobs) != 1 {
 		t.Error("target not edited")
+	}
+}
+
+func TestUpdateSettings(t *testing.T) {
+	p := writeConfig(t, editable)
+	days, idle, off := 30, time.Duration(0), false
+	mustEdit(t, p, func(e *Editor) error {
+		s := e.Settings()
+		s.Notifications.StaleAfter = 48 * time.Hour
+		s.Notifications.OnFailure = &off
+		s.UI.IdleTimeout = &idle
+		s.Logs.KeepErrorsDays = &days
+		return e.UpdateSettings(s)
+	})
+	out := content(t, p)
+	cfg, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Notifications.StaleAfter != 48*time.Hour || cfg.Notifications.NotifyOnFailure() || cfg.UI.IdleTimeoutOrDefault() != 0 || cfg.Logs.ErrorsDays() != 30 {
+		t.Errorf("settings not applied:\n%s", out)
+	}
+	if !strings.Contains(out, "stale_after: 48h # one day") || strings.Contains(out, "keep_successful") || strings.Contains(out, "plakar:") {
+		t.Errorf("unexpected file:\n%s", out)
+	}
+	if out[strings.Index(out, "jobs:"):] != editable[strings.Index(editable, "jobs:"):] {
+		t.Errorf("jobs changed:\n%s", out)
+	}
+
+	bad := -1
+	_, err = Edit(p, mustRead(t, p).Revision, func(e *Editor) error {
+		s := e.Settings()
+		s.Logs.KeepSuccessful = &bad
+		return e.UpdateSettings(s)
+	})
+	var fe FieldErrors
+	if !errors.As(err, &fe) || fe[0].Field != "logs.keep_successful" || content(t, p) != out {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestUpdateSettingsOfExample(t *testing.T) {
+	p := writeConfig(t, Example)
+	mustEdit(t, p, func(e *Editor) error {
+		s := e.Settings()
+		s.Notifications.OnSuccess = true
+		s.Plakar.ExtraArgs = []string{"-concurrency", "4"}
+		return e.UpdateSettings(s)
+	})
+	mustEdit(t, p, func(e *Editor) error {
+		s := e.Settings()
+		s.Notifications.OnSuccess = false
+		s.Plakar.ExtraArgs = nil
+		return e.UpdateSettings(s)
+	})
+	if out := content(t, p); !strings.Contains(out, "on_success: false") {
+		t.Errorf("key removed instead of set to false:\n%s", out)
+	}
+}
+
+func TestFormatDuration(t *testing.T) {
+	for d, want := range map[time.Duration]string{0: "0s", 72 * time.Hour: "72h", 30 * time.Minute: "30m", 90 * time.Minute: "1h30m", 10 * time.Second: "10s", time.Hour + 10*time.Second: "1h0m10s"} {
+		if got := formatDuration(&d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
 	}
 }
