@@ -1,0 +1,12 @@
+{{template "head" "Delete job"}}
+<h1>Delete “{{.Job.DisplayName}}”?</h1>
+<p>The job is removed from the configuration and will no longer run.</p>
+<p>Its snapshots stay in {{.Job.Store}}, but retention no longer applies to them. You can still browse and restore them, or remove them with the plakar command.</p>
+<form class="actions" method="post" action="/jobs/delete">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="revision" value="{{.Revision}}">
+<input type="hidden" name="job" value="{{.Job.Name}}">
+<a class="button" href="/">Cancel</a>
+<button class="danger">Delete job</button>
+</form>
+{{template "foot"}}

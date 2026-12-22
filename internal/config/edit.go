@@ -50,7 +50,7 @@ func Read(path string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Snapshot{Config: *cfg, Revision: revision(data)}, nil
+	return &Snapshot{Config: *cfg, Revision: Revision(data)}, nil
 }
 
 // Edit applies fn to the configuration file and returns the new revision. It fails with
@@ -66,7 +66,7 @@ func Edit(path, rev string, fn func(*Editor) error) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if revision(data) != rev {
+	if Revision(data) != rev {
 		return "", ErrConflict
 	}
 	out, err := edit(data, true, fn)
@@ -89,7 +89,7 @@ func Edit(path, rev string, fn func(*Editor) error) (string, error) {
 	if err := writeFileAtomic(path, out); err != nil {
 		return "", err
 	}
-	return revision(out), nil
+	return Revision(out), nil
 }
 
 // Editor changes the jobs of a configuration document.
@@ -162,6 +162,14 @@ func (e *Editor) DeleteJob(name string) error {
 	}
 	e.jobs = append(e.jobs[:i], e.jobs[i+1:]...)
 	return nil
+}
+
+// Job returns a job as written in the file.
+func (e *Editor) Job(name string) (Job, bool) {
+	if i := e.index(name); i >= 0 {
+		return e.jobs[i], true
+	}
+	return Job{}, false
 }
 
 func (e *Editor) index(name string) int {
@@ -416,7 +424,8 @@ func decodeRaw(data []byte) (*Config, error) {
 	return &cfg, nil
 }
 
-func revision(data []byte) string {
+// Revision identifies a content of the configuration file.
+func Revision(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

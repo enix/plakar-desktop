@@ -20,6 +20,9 @@ import (
 //go:embed assets/plakar-logo.svg
 var logoSVG []byte
 
+// LogoSVG returns the plakar logo.
+func LogoSVG() []byte { return logoSVG }
+
 // iconSize is the rendered size in pixels; the panel scales it down.
 const iconSize = 64
 

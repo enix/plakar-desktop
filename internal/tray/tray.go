@@ -22,6 +22,7 @@ type Controller interface {
 	Datastores() []Datastore
 	LaunchUI(target string)
 	OpenLastLog()
+	Configure()
 	Reload()
 	OpenConfigDir()
 	Quit()
@@ -126,6 +127,7 @@ func (t *Tray) Build() {
 		t.jobRows[j.Name] = row
 	}
 	t.on(systray.AddMenuItem("Last log", "Open the log of the last run"), t.ctl.OpenLastLog)
+	t.on(systray.AddMenuItem("Configure…", "Manage backup jobs in the browser"), t.ctl.Configure)
 	t.on(systray.AddMenuItem("Reload configuration", ""), t.ctl.Reload)
 	t.on(systray.AddMenuItem("Open configuration folder", ""), t.ctl.OpenConfigDir)
 	systray.AddSeparator()

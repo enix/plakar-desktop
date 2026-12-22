@@ -26,6 +26,7 @@ import (
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 	"github.com/enix/plakar-desktop/internal/tray"
+	"github.com/enix/plakar-desktop/internal/uimanager"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -37,6 +38,7 @@ Commands:
   run                  start the tray and the scheduler (default)
   status               show the status of the jobs
   backup-now [job]     back up a job (or all jobs) now
+  configure            open the job configuration UI of the running instance
   reload               make the running instance reload its configuration
   install-autostart    start plakar-desktop automatically at session login
   version              print the version
@@ -90,6 +92,8 @@ func run(args []string) int {
 		err = cmdStatus(g, rest)
 	case "backup-now":
 		err = cmdBackupNow(g, rest, log)
+	case "configure":
+		err = cmdConfigure(g, rest)
 	case "reload":
 		err = ipc.RequestReload(g.socketPath)
 	case "install-autostart":
@@ -204,6 +208,23 @@ func cmdStatus(g globals, args []string) error {
 	}
 	printStatus(os.Stdout, sum)
 	return nil
+}
+
+func cmdConfigure(g globals, args []string) error {
+	fs := flag.NewFlagSet("configure", flag.ContinueOnError)
+	printURL := fs.Bool("print-url", false, "print the address (valid once, for 5 minutes) instead of opening it")
+	if err := fs.Parse(args); err != nil {
+		return exitError(64)
+	}
+	u, err := ipc.ConfigureURL(g.socketPath)
+	if err != nil {
+		return fmt.Errorf("plakar-desktop does not seem to be running (%v)", err)
+	}
+	if *printURL {
+		fmt.Println(u)
+		return nil
+	}
+	return uimanager.OpenURL(u)
 }
 
 func printStatus(w io.Writer, sum *status.Summary) {

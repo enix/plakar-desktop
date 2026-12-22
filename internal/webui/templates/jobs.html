@@ -1,0 +1,78 @@
+{{template "head" "Backup jobs"}}
+{{$p := .}}
+{{with .Error}}<p class="banner error" role="alert">{{.}}</p>{{end}}
+{{with .Notice}}<p class="banner notice" role="status">{{.}}</p>{{end}}
+<div id="live">
+{{with .LoadError}}
+<div class="banner error" role="alert"><strong>The configuration file is invalid.</strong> The last valid configuration stays in use.<pre>{{.}}</pre></div>
+{{end}}
+{{if or .Changed .LoadError}}
+<form class="banner" method="post" action="/reload">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<span>{{if .Changed}}The configuration file was changed and is not in use yet.{{else}}Fix the file, then reload it.{{end}}</span>
+<button>Reload configuration</button>
+</form>
+{{end}}
+{{if .Paused}}<p class="banner">Scheduled backups are paused. Resume them from the tray menu.</p>{{end}}
+
+<h1>Backup jobs</h1>
+{{range .Jobs}}
+<article class="card">
+<div class="what">
+<h2>{{.DisplayName}}</h2>
+<p>{{.PathList}} → {{.Store}}</p>
+{{with .Message}}<p class="message">{{.}}</p>{{end}}
+</div>
+<dl>
+<div><dt>State</dt><dd><span class="state {{.State}}">{{.Text}}</span></dd></div>
+<div><dt>Last success</dt><dd>{{.Last}}</dd></div>
+<div><dt>Next run</dt><dd>{{.Next}}</dd></div>
+</dl>
+<div class="actions">
+{{if .Status}}
+<form method="post" action="/jobs/backup">
+<input type="hidden" name="csrf" value="{{$p.CSRF}}">
+<input type="hidden" name="job" value="{{.Name}}">
+<button aria-label="Back up {{.DisplayName}} now"{{if .Status.Running}} disabled{{end}}>Back up now</button>
+</form>
+{{end}}
+<form method="post" action="/jobs/enable">
+<input type="hidden" name="csrf" value="{{$p.CSRF}}">
+<input type="hidden" name="revision" value="{{$p.Revision}}">
+<input type="hidden" name="job" value="{{.Name}}">
+<input type="hidden" name="enabled" value="{{not .IsEnabled}}">
+<button aria-label="{{if .IsEnabled}}Disable{{else}}Enable{{end}} {{.DisplayName}}">{{if .IsEnabled}}Disable{{else}}Enable{{end}}</button>
+</form>
+<a class="button danger" href="/jobs/delete?job={{.Name}}" aria-label="Delete {{.DisplayName}}">Delete…</a>
+</div>
+</article>
+{{else}}
+{{if not .LoadError}}<p class="empty">No backup job yet.</p>{{end}}
+{{end}}
+<p class="hint">Jobs are added and changed in <code>{{.ConfigPath}}</code>.</p>
+
+<h1>Datastores</h1>
+{{range .Datastores}}
+<article class="card">
+<div class="what">
+<h2>{{.Label}}{{if .Default}} <small>default</small>{{end}}</h2>
+<p>{{if .Jobs}}Used by {{range $i, $j := .Jobs}}{{if $i}}, {{end}}{{$j}}{{end}}{{else}}Not used by any job{{end}}</p>
+</div>
+<div class="actions">
+<form method="post" action="/datastores/open">
+<input type="hidden" name="csrf" value="{{$p.CSRF}}">
+<input type="hidden" name="target" value="{{.Target}}">
+<button aria-label="Open {{.Label}} in Plakar UI">Open in Plakar UI</button>
+</form>
+</div>
+</article>
+{{else}}
+<div class="empty">
+<p>No datastore yet. Create one in a terminal with the plakar command, for example:</p>
+<pre>plakar store add mystore location=fs:///mnt/backup passphrase_cmd="secret-tool lookup plakar mystore"
+plakar at @mystore create</pre>
+</div>
+{{end}}
+<p class="hint">Datastores are configured with <code>plakar store</code>.</p>
+</div>
+{{template "foot"}}

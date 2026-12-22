@@ -1,6 +1,6 @@
 # Spec — phase 1: job configuration UI
 
-- Status: in progress (step 1 implemented)
+- Status: in progress (steps 1 and 2 implemented; pages not yet reviewed in a desktop browser)
 - Date: 2026-12-22
 - Builds on: [prototype](prototype.md)
 
@@ -57,19 +57,22 @@ After a successful edit the application reloads its configuration, as "Reload co
 ## 4. Web server
 
 - Runs inside the existing process, listening on `127.0.0.1` on a free port. It is started when the UI is first opened. The IPC Unix socket is not usable from a browser and remains dedicated to the CLI.
-- Opening the UI uses a URL with a single-use random token, exchanged for a session cookie (`HttpOnly`, `SameSite=Strict`) and removed from the address bar by a redirect.
+- Opening the UI uses a URL with a single-use random token (valid 5 minutes), exchanged for a session cookie (`HttpOnly`, `SameSite=Strict`) and removed from the address bar by a redirect. A session ends after 12 hours without a request, or when the application stops.
 - Every request must carry the session cookie and a `Host` header equal to the listening address (protection against DNS rebinding). Requests that change something must also carry a matching `Origin` and a CSRF token.
 - A strict `Content-Security-Policy` is set; no resource is loaded from the network.
 - Pages are rendered with `html/template`, with assets embedded in the binary and a small amount of plain JavaScript; no Node toolchain.
 - Store locations and options may contain credentials: only store names are sent to the browser.
+- Known limit: browsers send cookies to every port of a host, so another web server running on `127.0.0.1` and visited with the same browser could read the session cookie.
 
-Entry points: "Configure…" and "New job…" in the tray, and `plakar-desktop configure`, which asks the running instance to open the UI.
+Entry points: "Configure…" and "New job…" in the tray, and `plakar-desktop configure`, which asks the running instance for an address and opens it (`-print-url` prints it instead). "New job…" comes with the editor.
 
 ## 5. Screens
 
 ### Jobs
 
 One row per job: label, store, state, last success, next run. Actions: back up now, edit, duplicate, enable / disable, delete. Datastores are listed below, read-only, with the jobs using them and an "Open in Plakar UI" button.
+
+The list shows the content of the file, combined with the status of the loaded jobs. When the file was changed by hand and not reloaded, or is invalid, the page says so and offers to reload it. The state is refreshed every 5 seconds.
 
 Without any store, the page explains how to create one with `plakar store add` and `plakar at @name create`, and offers to check again.
 
@@ -92,8 +95,8 @@ A browser does not reveal absolute paths of chosen folders. The chooser is there
 | Step | Content | Done when |
 |---|---|---|
 | 1. Configuration editing (done) | `label`, `enabled`, `config.Read` / `config.Edit`, errors per field | a job can be added, changed and removed in a commented file without damaging it |
-| 2. Web server and job list | server, session, security checks, tray and CLI entry points, job list with its actions | jobs can be run, disabled and deleted from the browser |
-| 3. Job editor | form, schedule preview, folder chooser, first-launch page | a new user with a store creates a working job without opening the YAML file |
+| 2. Web server and job list (done) | server, session, security checks, tray and CLI entry points, job list with its actions except edit and duplicate | jobs can be run, disabled and deleted from the browser |
+| 3. Job editor | form (new, edit, duplicate), schedule preview, folder chooser, first-launch page | a new user with a store creates a working job without opening the YAML file |
 
 ## 7. Open questions
 

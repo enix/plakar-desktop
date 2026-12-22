@@ -34,6 +34,8 @@ type Handler interface {
 	BackupNow(job string)
 	HasJob(name string) bool
 	Reload()
+	// ConfigureURL returns a single-use address of the configuration UI.
+	ConfigureURL() (string, error)
 }
 
 // ErrAlreadyRunning is returned by Listen when another instance answers on the socket.
@@ -75,6 +77,14 @@ func Listen(path string, h Handler) (*Server, error) {
 	mux.HandleFunc("POST /reload", func(w http.ResponseWriter, r *http.Request) {
 		h.Reload()
 		w.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("POST /configure", func(w http.ResponseWriter, r *http.Request) {
+		u, err := h.ConfigureURL()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, u)
 	})
 	s := &Server{path: path, ln: ln, srv: &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}}
 	go func() { _ = s.srv.Serve(ln) }()
@@ -126,23 +136,30 @@ func GetStatus(path string) (*status.Summary, error) {
 
 // RequestBackup asks the running instance to back up a job ("" for all).
 func RequestBackup(path, job string) error {
-	return post(path, "/backup?job="+url.QueryEscape(job))
+	_, err := post(path, "/backup?job="+url.QueryEscape(job))
+	return err
 }
 
 // RequestReload asks the running instance to reload its configuration.
 func RequestReload(path string) error {
-	return post(path, "/reload")
+	_, err := post(path, "/reload")
+	return err
 }
 
-func post(path, endpoint string) error {
+// ConfigureURL asks the running instance for an address of its configuration UI.
+func ConfigureURL(path string) (string, error) {
+	return post(path, "/configure")
+}
+
+func post(path, endpoint string) (string, error) {
 	resp, err := client(path).Post("http://plakar-desktop"+endpoint, "text/plain", nil)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1024))
 	if resp.StatusCode/100 != 2 {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("%s: %s", resp.Status, string(body))
+		return "", fmt.Errorf("%s: %s", resp.Status, string(body))
 	}
-	return nil
+	return string(body), err
 }

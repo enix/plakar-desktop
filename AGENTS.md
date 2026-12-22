@@ -41,7 +41,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 
 | Path | Role |
 |---|---|
-| `cmd/plakar-desktop` | entry point and subcommands (`run`, `status`, `backup-now`, `reload`, `install-autostart`, `version`) |
+| `cmd/plakar-desktop` | entry point and subcommands (`run`, `status`, `backup-now`, `configure`, `reload`, `install-autostart`, `version`) |
 | `internal/app` | wires everything; implements the tray controller, the IPC handler and runner events; notification rules |
 | `internal/config` | `config.yml` loading, defaults and validation (cron parsing, path expansion, `@store` normalization); `Read` / `Edit` change jobs in the file while keeping comments and layout |
 | `internal/plakarcli` | runs plakar without a TTY, parses text output, exit code messages, reads store names from `stores.yml` |
@@ -52,6 +52,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 | `internal/notify` | `org.freedesktop.Notifications` over D-Bus (logs only when unavailable) |
 | `internal/tray` | `fyne.io/systray` menu and generated PNG icons |
 | `internal/uimanager` | `plakar ui -no-spawn` processes and `xdg-open` |
+| `internal/webui` | job configuration UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
 | `internal/ipc` | HTTP over the Unix socket `$XDG_RUNTIME_DIR/plakar-desktop.sock` |
 
 Dependencies: `fyne.io/systray`, `github.com/godbus/dbus/v5`, `github.com/robfig/cron/v3`, `gopkg.in/yaml.v3`, `github.com/srwiley/oksvg` + `rasterx` (tray icon rendering). Keep the dependency list short; no cgo.

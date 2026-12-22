@@ -214,6 +214,7 @@ Datastores                    ▸ @mys3 (default) — jobs: home / @nas …
 ─────────────
 Jobs                          ▸ home: OK 2 h ago — next 14:00
 Last log                      (opens the file in the default editor)
+Configure…                    (opens the job configuration UI, see phase 1)
 Reload configuration
 Open configuration folder
 ─────────────
@@ -243,6 +244,7 @@ Quit
 - `plakar-desktop backup-now [job]`: asks the running instance to start a backup (Unix socket at `$XDG_RUNTIME_DIR/plakar-desktop.sock`); only one instance is allowed.
 - `plakar-desktop backup-now [job]` without a running instance runs the backup synchronously (one-shot mode) and records it in the history.
 - `plakar-desktop reload`: asks the running instance to reload its configuration.
+- `plakar-desktop configure`: opens the job configuration UI of the running instance (see [phase 1](phase1-job-ui.md)).
 - `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`.
 - `plakar-desktop run -no-tray`: scheduler and notifications without a tray icon (headless testing, desktops without StatusNotifierItem support).
 

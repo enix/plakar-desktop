@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/enix/plakar-desktop/internal/status"
 	"github.com/enix/plakar-desktop/internal/tray"
 	"github.com/enix/plakar-desktop/internal/uimanager"
+	"github.com/enix/plakar-desktop/internal/webui"
 )
 
 // AppName is used for notifications and the autostart entry.
@@ -51,9 +53,14 @@ type App struct {
 	notifier *notify.Notifier
 	ui       *uimanager.Manager
 	ipc      *ipc.Server
+	web      *webui.Server
+
+	reloadMu sync.Mutex // serializes configuration reloads
 
 	mu            sync.Mutex
 	cfg           *config.Config
+	cfgRevision   string // last configuration read from disk, valid or not
+	cfgErr        error  // why it could not be used
 	tray          Refresher
 	lastStatus    map[string]state.Status // last backup outcome per job
 	staleNotified map[string]time.Time
@@ -81,7 +88,7 @@ func New(opts Options) (*App, error) {
 	} else if created {
 		a.log.Info("example configuration written", "path", opts.ConfigPath)
 	}
-	cfg, err := config.Load(opts.ConfigPath)
+	cfg, err := a.loadConfig()
 	if err != nil {
 		a.log.Error("invalid configuration", "path", opts.ConfigPath, "err", err)
 		a.notifyConfigError(err)
@@ -93,6 +100,7 @@ func New(opts Options) (*App, error) {
 	a.runner = runner.New(client, st, a, opts.Log)
 	a.sched = scheduler.New(st, a.runner, opts.Log)
 	a.ui = uimanager.New(client, opts.Log)
+	a.web = webui.New(a, opts.Log)
 	a.applyConfig(cfg)
 	for _, j := range cfg.Jobs {
 		if r, ok := st.Last(j.Name, state.KindBackup); ok {
@@ -138,6 +146,7 @@ func (a *App) Stop() {
 	if a.cancel != nil {
 		a.cancel()
 	}
+	a.web.Close()
 	a.runner.Close()
 	a.wg.Wait()
 	a.ui.StopAll()
@@ -517,11 +526,32 @@ func (a *App) OpenLastLog() {
 
 // Reload re-reads the configuration; on error the current one is kept.
 func (a *App) Reload() {
-	cfg, err := config.Load(a.opts.ConfigPath)
+	if err := a.ReloadConfig(); err != nil {
+		a.notifyConfigError(err)
+	}
+}
+
+// loadConfig reads the configuration and remembers which content was read.
+func (a *App) loadConfig() (*config.Config, error) {
+	data, err := os.ReadFile(a.opts.ConfigPath)
+	var cfg *config.Config
+	if err == nil {
+		cfg, err = config.Parse(data)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.cfgRevision, a.cfgErr = config.Revision(data), err
+	return cfg, err
+}
+
+// ReloadConfig is Reload without a notification; it implements webui.Backend.
+func (a *App) ReloadConfig() error {
+	a.reloadMu.Lock()
+	defer a.reloadMu.Unlock()
+	cfg, err := a.loadConfig()
 	if err != nil {
 		a.log.Error("reload failed, keeping current configuration", "err", err)
-		a.notifyConfigError(err)
-		return
+		return err
 	}
 	a.applyConfig(cfg)
 	a.log.Info("configuration reloaded", "jobs", len(cfg.Jobs))
@@ -530,6 +560,48 @@ func (a *App) Reload() {
 	a.mu.Unlock()
 	if t != nil {
 		t.Build()
+	}
+	return nil
+}
+
+// ConfigPath implements webui.Backend.
+func (a *App) ConfigPath() string { return a.opts.ConfigPath }
+
+// ReadConfig implements webui.Backend.
+func (a *App) ReadConfig() (*config.Snapshot, error) { return config.Read(a.opts.ConfigPath) }
+
+// ConfigState implements webui.Backend.
+func (a *App) ConfigState() (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.cfgRevision, a.cfgErr
+}
+
+// EditConfig implements webui.Backend.
+func (a *App) EditConfig(revision string, fn func(*config.Editor) error) error {
+	if _, err := config.Edit(a.opts.ConfigPath, revision, fn); err != nil {
+		return err
+	}
+	return a.ReloadConfig()
+}
+
+// ConfigureURL implements ipc.Handler.
+func (a *App) ConfigureURL() (string, error) { return a.web.URL() }
+
+// Configure opens the configuration UI in the browser.
+func (a *App) Configure() {
+	u, err := a.web.URL()
+	if err == nil {
+		err = uimanager.OpenURL(u)
+	}
+	if err != nil {
+		a.log.Error("cannot open the configuration UI", "err", err)
+		a.notifier.Send(notify.Notification{
+			Summary: "Cannot open the configuration UI",
+			Body:    err.Error(),
+			Icon:    "dialog-error",
+			Urgency: notify.UrgencyNormal,
+		})
 	}
 }
 
