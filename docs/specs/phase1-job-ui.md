@@ -67,6 +67,8 @@ Entry points: "Configure…" and "New job…" in the tray, and `plakar-desktop c
 
 ## 5. Screens
 
+The header of every page links to the jobs, the history and the preferences, and has a "Dark theme" switch. The UI follows the theme of the desktop until the switch is used; switching back to the theme of the desktop follows it again. The choice belongs to the browser: it is kept in a cookie (browser storage depends on the port, which changes at each start), not in `config.yml`.
+
 ### Jobs
 
 One row per job: label, store, state, last success, next run. Actions: back up now, edit, duplicate, enable / disable, delete. Datastores are listed below, read-only, with the jobs using them and an "Open in Plakar UI" button.
@@ -79,7 +81,7 @@ Without any store, the page explains how to create one with `plakar store add` a
 
 Each job has a "History" page listing its backup and retention runs, newest first, 50 per page: start time, operation, what started it, result, duration, amount written. Runs in progress come first. The "History" page of the header covers all jobs, including deleted jobs. The history holds at least the last 1000 runs started by the application, and runs with errors for `logs.keep_errors_days` (one year by default); backups made directly with the plakar CLI are not listed.
 
-Each run has a page with its details and its log. The log of a run in progress is refreshed every 5 seconds. plakar writes one line per file, so logs can be very long:
+Each run has a page with its details and its log. The page of a run in progress is refreshed every 2 seconds, with the time elapsed so far. It opens at the end of the log and follows it as long as the user stays at the bottom of the page; scrolling up stops following. Selecting text in the log suspends its update, not that of the details. plakar writes one line per file, so logs can be very long:
 
 - the page shows the last 512 KiB, and the whole log is available as plain text;
 - "Hide files without error" filters out the `OK ✓` lines over the whole log, which leaves the errors and the summary.

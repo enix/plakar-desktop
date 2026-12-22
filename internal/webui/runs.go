@@ -54,10 +54,11 @@ func (r runRow) StartedBy() string {
 }
 
 func (r runRow) Duration() string {
+	end := r.End
 	if r.Running() {
-		return "-"
+		end = time.Now() // so far
 	}
-	d := r.End.Sub(r.Start)
+	d := end.Sub(r.Start)
 	if d < time.Second {
 		return "< 1s"
 	}

@@ -1,6 +1,6 @@
 {{template "head" .Title}}
 <h1>{{.Title}}</h1>
-<div id="live" data-refresh>
+<div id="live" data-live data-refresh>
 {{if .Runs}}
 {{$all := not .Job}}
 <div class="table" tabindex="0" role="region" aria-label="{{.Title}}">

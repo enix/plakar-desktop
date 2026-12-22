@@ -58,6 +58,14 @@ func TestRunPages(t *testing.T) {
 	if _, body = b.get("/runs/log?id=live"); !strings.Contains(body, "data-refresh") || !strings.Contains(body, "working") {
 		t.Errorf("run in progress:\n%s", body)
 	}
+	// What app.js relies on to refresh the page, then to stop when the run ends.
+	if strings.Count(body, "data-live data-refresh") != 2 || !strings.Contains(body, "data-follow") || strings.Contains(body, "<dd>-</dd>") {
+		t.Errorf("run in progress is not refreshed:\n%s", body)
+	}
+	f.runs[0].End, f.runs[0].Status = time.Now(), state.StatusSuccess
+	if _, body = b.get("/runs/log?id=live"); strings.Count(body, "data-live") != 2 || strings.Contains(body, "data-refresh") || strings.Contains(body, "data-follow") {
+		t.Errorf("finished run is still refreshed:\n%s", body)
+	}
 	if code, body := b.get("/runs/log?id=gone"); code != 200 || !strings.Contains(body, "not available") || !strings.Contains(body, "last 7 successful") {
 		t.Errorf("deleted log: %d\n%s", code, body)
 	}

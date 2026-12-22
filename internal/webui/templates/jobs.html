@@ -2,7 +2,7 @@
 {{$p := .}}
 {{with .Error}}<p class="banner error" role="alert">{{.}}</p>{{end}}
 {{with .Notice}}<p class="banner notice" role="status">{{.}}</p>{{end}}
-<div id="live" data-refresh>
+<div id="live" data-live data-refresh>
 {{with .LoadError}}
 <div class="banner error" role="alert"><strong>The configuration file is invalid.</strong> The last valid configuration stays in use.<pre>{{.}}</pre></div>
 {{end}}

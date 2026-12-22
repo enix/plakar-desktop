@@ -6,31 +6,51 @@ if (new URLSearchParams(location.search).has("ok")) {
   history.replaceState(null, "", location.pathname);
 }
 
-const live = document.getElementById("live");
+// Every element with data-live is replaced by its new version, found by its ID. The page
+// stops asking once no element has data-refresh, e.g. when a run is finished.
+const period = document.querySelector("[data-follow]") ? 2000 : 5000;
+let refreshing = false;
+
+// inUse tells whether replacing an element would lose the keyboard focus or a selection.
+function inUse(el) {
+  const selection = getSelection();
+  return (el !== document.activeElement && el.contains(document.activeElement)) ||
+    (!selection.isCollapsed && selection.containsNode(el, true));
+}
+
+function atBottom() {
+  const page = document.documentElement;
+  return page.scrollHeight - page.clientHeight - scrollY < 40;
+}
 
 async function refresh() {
-  if (document.hidden || !live.hasAttribute("data-refresh")) return;
-  let page;
+  if (refreshing || document.hidden || !document.querySelector("[data-refresh]")) return;
+  refreshing = true;
   try {
     const resp = await fetch(location.pathname + location.search);
     if (resp.status === 401) return location.reload();
     if (!resp.ok) return;
-    page = new DOMParser().parseFromString(await resp.text(), "text/html");
+    const page = new DOMParser().parseFromString(await resp.text(), "text/html");
+    const follow = document.querySelector("[data-follow]") && atBottom();
+    for (const el of document.querySelectorAll("[data-live]")) {
+      const next = page.getElementById(el.id);
+      if (!next || inUse(el)) continue; // still has data-refresh: tried again later
+      el.toggleAttribute("data-refresh", next.hasAttribute("data-refresh"));
+      if (next.innerHTML !== el.innerHTML) el.replaceChildren(...next.childNodes);
+    }
+    if (follow) scrollTo(0, document.documentElement.scrollHeight);
   } catch {
-    return; // the application was stopped
+    // The application was stopped.
+  } finally {
+    refreshing = false;
   }
-  const next = page.getElementById("live");
-  // Do not take the keyboard focus or a text selection away.
-  const busy = live.contains(document.activeElement) || !getSelection().isCollapsed;
-  if (!next || busy) return;
-  // The log of a finished run no longer changes.
-  live.toggleAttribute("data-refresh", next.hasAttribute("data-refresh"));
-  if (next.innerHTML !== live.innerHTML) live.replaceChildren(...next.childNodes);
 }
 
-if (live) {
-  setInterval(refresh, 5000);
+if (document.querySelector("[data-refresh]")) {
+  setInterval(refresh, period);
   document.addEventListener("visibilitychange", refresh);
+  // Show the end of the log of a run in progress, where new lines are added.
+  if (document.querySelector("[data-follow]")) scrollTo(0, document.documentElement.scrollHeight);
 }
 
 // ---- job editor ----
