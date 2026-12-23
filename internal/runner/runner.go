@@ -22,6 +22,14 @@ type Task struct {
 	Job     config.Job
 	Kind    state.Kind
 	Trigger state.Trigger
+	// Dropped, if set, is called when the runner closes before the task has started.
+	Dropped func()
+}
+
+func (t Task) drop() {
+	if t.Dropped != nil {
+		t.Dropped()
+	}
 }
 
 func (t Task) key() string { return t.Job.Name + "/" + string(t.Kind) }
@@ -81,7 +89,11 @@ func (r *Runner) SetClient(c *plakarcli.Client) {
 func (r *Runner) Enqueue(t Task) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed || r.pending[t.key()] {
+	if r.closed {
+		t.drop()
+		return false
+	}
+	if r.pending[t.key()] {
 		return false
 	}
 	r.pending[t.key()] = true
@@ -102,22 +114,21 @@ func (r *Runner) drain(store string, q *storeQueue) {
 	defer r.wg.Done()
 	for {
 		r.mu.Lock()
+		t := q.tasks[0] // never empty: see below
+		r.mu.Unlock()
+
+		r.execute(t)
+
+		r.mu.Lock()
+		q.tasks = q.tasks[1:]
+		delete(r.pending, t.key())
+		// Without releasing the lock in between: Enqueue would start a second drain on an
+		// empty queue that is still registered.
 		if len(q.tasks) == 0 {
 			delete(r.queues, store)
 			r.mu.Unlock()
 			return
 		}
-		t := q.tasks[0]
-		closed := r.closed
-		r.mu.Unlock()
-
-		if !closed {
-			r.execute(t)
-		}
-
-		r.mu.Lock()
-		q.tasks = q.tasks[1:]
-		delete(r.pending, t.key())
 		r.mu.Unlock()
 	}
 }
@@ -153,6 +164,7 @@ func (r *Runner) CancelAll() {
 		if len(q.tasks) > 1 {
 			for _, t := range q.tasks[1:] {
 				delete(r.pending, t.key())
+				t.drop()
 			}
 			q.tasks = q.tasks[:1]
 		}
@@ -182,6 +194,11 @@ func (r *Runner) execute(t Task) state.Run {
 
 	run := r.state.NewRun(t.Job.Name, t.Job.Store, t.Kind, t.Trigger)
 	r.mu.Lock()
+	if r.closed { // checked here: Close cancels the runs registered below
+		r.mu.Unlock()
+		t.drop()
+		return state.Run{}
+	}
 	client := r.client
 	r.running[t.key()] = runningTask{run: run, cancel: cancel}
 	r.mu.Unlock()

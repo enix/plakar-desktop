@@ -173,3 +173,50 @@ func TestIntegrationBackup(t *testing.T) {
 		t.Errorf("unexpected snapshot content:\n%s", out)
 	}
 }
+
+// Enqueue must not start a second drain on a queue that has just become empty.
+func TestEnqueueWhileQueueEmpties(t *testing.T) {
+	st, err := state.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A binary that does not exist makes runs very short.
+	r := New(&plakarcli.Client{Binary: "/nonexistent/plakar"}, st, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	job := config.Job{Name: "a", Store: "@s", Paths: []string{"/x"}}
+	accepted := 0
+	for end := time.Now().Add(500 * time.Millisecond); time.Now().Before(end); {
+		if r.Enqueue(Task{Job: job, Kind: state.KindBackup}) {
+			accepted++
+		}
+	}
+	for pending := true; pending; time.Sleep(time.Millisecond) {
+		r.mu.Lock()
+		pending = len(r.pending) > 0
+		r.mu.Unlock()
+	}
+	r.Close()
+	if got := len(st.Runs("")); got != accepted {
+		t.Errorf("%d runs for %d accepted tasks", got, accepted)
+	}
+}
+
+func TestCloseDropsQueuedTasks(t *testing.T) {
+	r, ev, st := newRunner(t, `exec sleep 10`)
+	var dropped []string
+	task := func(name string) Task {
+		return Task{Job: config.Job{Name: name, Store: "@s", Paths: []string{"/x"}}, Kind: state.KindBackup,
+			Dropped: func() { dropped = append(dropped, name) }}
+	}
+	r.Enqueue(task("a"))
+	for len(r.Running()) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	r.Enqueue(task("b"))
+	r.Close()
+	if r.Enqueue(task("c")) {
+		t.Error("task accepted after Close")
+	}
+	if len(ev.finished) != 1 || len(st.Runs("")) != 1 || strings.Join(dropped, " ") != "b c" {
+		t.Errorf("finished = %v, dropped = %q", ev.finished, dropped)
+	}
+}
