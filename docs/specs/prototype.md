@@ -194,8 +194,8 @@ Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls
 
 Directory: `~/.local/state/plakar-desktop/`
 
-- `history.jsonl`: one JSON record per run `{id, job, store, kind (backup|retention), trigger (schedule|catchup|manual), start, end, exit_code, status, message, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`; holds at least the last 1000 runs, plus older runs with errors for `logs.keep_errors_days` (at most 5000); rewritten once 1000 runs can be dropped.
-- `state.json`: scheduler marks and pause state.
+- `history.jsonl`: one JSON record per run `{id, job, store, kind (backup|retention), trigger (schedule|catchup|manual), start, end, exit_code, status, message, snapshot_id, bytes_in, bytes_out, path_errors, log_file}`; holds at least the last 1000 runs, plus older runs with errors for `logs.keep_errors_days` (at most 5000) and the last successful backup of each job; rewritten once 1000 runs can be dropped.
+- `state.json`: scheduler marks and pause state. An unreadable file is renamed to `state.json.corrupt` and the application starts without it: jobs count from now, as new ones.
 - `logs/<run-id>.log`: raw plakar output; retention is set in the `logs` section of the configuration. By default, the logs of the 50 most recent successful runs of each job are kept, and those of runs with errors (failures, warnings, interrupted runs) for one year, or less (oldest deleted first) if they exceed 500 MB in total. It is applied at startup (unless the configuration is invalid) and after each run.
 - At startup, if a job has no history, the latest known snapshot is fetched with `plakar at @store ls -latest` (filtered with `-job <job>`) to initialize the state — this takes backups made from the CLI into account.
 

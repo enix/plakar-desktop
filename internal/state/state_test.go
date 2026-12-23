@@ -177,3 +177,37 @@ func TestHistoryKeepsErrorsLonger(t *testing.T) {
 		}
 	}
 }
+
+func TestTrimKeepsLastSuccessOfEachJob(t *testing.T) {
+	now := time.Now()
+	add := func(runs []Run, job string, n int) []Run {
+		for range n {
+			at := now.Add(time.Duration(len(runs)) * time.Minute)
+			runs = append(runs, Run{Job: job, Kind: KindBackup, Status: StatusSuccess, Start: at, End: at})
+		}
+		return runs
+	}
+	runs := add(add(nil, "monthly", 3), "frequent", historyCompact+historySlack)
+	got := trim(runs, now)
+	if len(got) != historyCompact+1 || got[0] != runs[2] {
+		t.Errorf("%d runs kept, first %+v", len(got), got[0])
+	}
+}
+
+func TestCorruptedStateSetAside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, stateFile)
+	if err := os.WriteFile(path, nil, 0o600); err != nil { // e.g. after a power failure
+		t.Fatal(err)
+	}
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetMark("home/backup", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".corrupt"); err != nil {
+		t.Error(err)
+	}
+}

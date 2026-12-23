@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,13 +83,30 @@ type Retention struct {
 	ErrorsSize int64         // total size of the logs of runs with errors, in bytes
 }
 
-// trim keeps the most recent runs, and runs with errors since cutoff.
+// trim keeps the most recent runs, runs with errors since cutoff, and the last successful
+// backup of each job, however old.
 func trim(runs []Run, cutoff time.Time) []Run {
 	recent := max(0, len(runs)-historyCompact)
+	succeeded := map[string]bool{} // jobs whose last successful backup is kept
+	backedUp := func(r Run) bool { return r.Kind == KindBackup && r.Succeeded() }
+	for _, r := range runs[recent:] {
+		if backedUp(r) {
+			succeeded[r.Job] = true
+		}
+	}
 	var older []Run // newest first
-	for i := recent - 1; i >= 0 && len(older) < historyErrors; i-- {
-		if r := runs[i]; r.Status != StatusSuccess && r.Start.After(cutoff) {
+	errs := 0
+	for i := recent - 1; i >= 0; i-- {
+		r := runs[i]
+		isErr := r.Status != StatusSuccess && r.Start.After(cutoff) && errs < historyErrors
+		if isErr {
+			errs++
+		}
+		if isErr || backedUp(r) && !succeeded[r.Job] {
 			older = append(older, r)
+		}
+		if backedUp(r) {
+			succeeded[r.Job] = true
 		}
 	}
 	slices.Reverse(older)
@@ -143,7 +161,13 @@ func Open(dir string) (*Store, error) {
 	switch {
 	case err == nil:
 		if err := json.Unmarshal(data, &s.p); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", stateFile, err)
+			// Backups matter more than the marks and the pause: start without them.
+			path := filepath.Join(dir, stateFile)
+			slog.Warn("unreadable state set aside", "path", path+".corrupt", "err", err)
+			if err := os.Rename(path, path+".corrupt"); err != nil {
+				return nil, fmt.Errorf("set aside unreadable %s: %w", stateFile, err)
+			}
+			s.p = persisted{}
 		}
 		if s.p.Marks == nil {
 			s.p.Marks = map[string]time.Time{}
@@ -396,6 +420,11 @@ func writeAtomic(path string, data []byte) error {
 		return err
 	}
 	if err := tmp.Chmod(0o600); err != nil {
+		tmp.Close()
+		return err
+	}
+	// Otherwise a power failure after the rename could leave an empty file.
+	if err := tmp.Sync(); err != nil {
 		tmp.Close()
 		return err
 	}
