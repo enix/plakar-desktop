@@ -178,6 +178,8 @@ Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls
 
 - Each job has a cron expression (local time).
 - `state` keeps, for each job, the time of the last scheduled run and of the last success.
+- A scheduled run that is still queued when the application stops stays due: it is handled as a missed run at the next start.
+- A schedule that matches no date (e.g. February 30) never runs. A mark more than one hour in the future, left by a wrong clock, is reset to the current time.
 - The scheduler polls every 30 s instead of arming timers. For each job operation (backup, retention) it persists a "mark": the time the operation was last scheduled. The operation is due when the next cron occurrence after the mark is in the past. A new job starts counting from the moment the scheduler first sees it (it does not run immediately). A disabled job (`enabled: false`) is not scheduled, and occurrences missed while it was disabled are not caught up when it is enabled again.
 - **Catch-up**: an occurrence is considered missed when it is more than two ticks late (the machine was off or asleep, the app was not running, or the scheduler was paused). If `catch_up: true` the job is run once (not once per missed occurrence), otherwise it is skipped until the next occurrence.
 - **Grace delay**: nothing runs during the 2 minutes following startup or resume from sleep. Resume is detected from a wall-clock gap between two ticks (the monotonic clock stops during suspend), which needs no D-Bus integration.

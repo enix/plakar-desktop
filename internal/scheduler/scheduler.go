@@ -139,6 +139,10 @@ func (s *Scheduler) Poll(now time.Time) {
 	}
 }
 
+// maxClockSkew is how far in the future a mark can be, after a small clock adjustment,
+// without being considered wrong.
+const maxClockSkew = time.Hour
+
 func markName(job string, kind state.Kind) string { return job + "/" + string(kind) }
 
 func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule, now, graceUntil time.Time, paused bool, hold func() bool) {
@@ -147,13 +151,17 @@ func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule,
 	}
 	name := markName(j.Name, kind)
 	base := s.state.Mark(name)
-	if base.IsZero() {
+	if base.IsZero() || base.Sub(now) > maxClockSkew {
 		// New job: start counting from now, do not run immediately. The job may have been
-		// added long after the scheduler started.
+		// added long after the scheduler started. A mark in the future was set while the
+		// clock was wrong: the job would not run until then.
 		base = now
 		s.setMark(name, base)
 	}
-	next := sched.Next(base)
+	next := sched.Next(base.Local()) // a mark may come from another time zone
+	if next.IsZero() {
+		return // never happens, e.g. on February 30
+	}
 	if !j.IsEnabled() {
 		// Forget occurrences missed while disabled: enabling the job is not a catch-up.
 		if !now.Before(next) {
@@ -173,10 +181,12 @@ func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule,
 		}
 		trigger = state.TriggerCatchUp
 	}
-	if !s.runner.Enqueue(runner.Task{Job: j, Kind: kind, Trigger: trigger}) {
+	s.setMark(name, now)
+	// Still due at the next start if the application stops before the run has started.
+	dropped := func() { s.setMark(name, base) }
+	if !s.runner.Enqueue(runner.Task{Job: j, Kind: kind, Trigger: trigger, Dropped: dropped}) {
 		s.log.Info("run already queued or in progress", "job", j.Name, "kind", kind)
 	}
-	s.setMark(name, now)
 }
 
 func (s *Scheduler) setMark(name string, t time.Time) {
@@ -198,8 +208,8 @@ func (s *Scheduler) Next(j config.Job, kind state.Kind, now time.Time) time.Time
 	if base.IsZero() {
 		base = now
 	}
-	next := sched.Next(base)
-	if next.Before(now) {
+	next := sched.Next(base.Local())
+	if !next.IsZero() && next.Before(now) {
 		return now // due (catch-up pending)
 	}
 	return next

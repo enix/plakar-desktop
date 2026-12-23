@@ -275,3 +275,38 @@ func TestHold(t *testing.T) {
 		}
 	}
 }
+
+func TestImpossibleScheduleNeverRuns(t *testing.T) {
+	s, fr, _, jobs := newSched(t, "jobs: [{name: home, store: s, paths: [/x], schedule: '0 0 30 2 *'}]")
+	s.Start(t0)
+	run(s, t0, t0.Add(10*time.Minute))
+	if len(fr.tasks) != 0 {
+		t.Fatalf("ran %d times", len(fr.tasks))
+	}
+	if next := s.Next(jobs[0], state.KindBackup, t0); !next.IsZero() {
+		t.Errorf("Next = %v", next)
+	}
+}
+
+func TestMarkInTheFuture(t *testing.T) {
+	s, fr, st, _ := newSched(t, hourly)
+	_ = st.SetMark("home/backup", t0.AddDate(3, 0, 0)) // set while the clock was wrong
+	s.Start(t0)
+	run(s, t0, t0.Add(31*time.Minute))
+	if len(fr.tasks) != 1 || fr.tasks[0].Trigger != state.TriggerSchedule {
+		t.Fatalf("expected one scheduled backup, got %+v", fr.tasks)
+	}
+}
+
+func TestDroppedRunIsStillDue(t *testing.T) {
+	s, fr, st, _ := newSched(t, hourly)
+	s.Start(t0)
+	run(s, t0, t0.Add(31*time.Minute))
+	if len(fr.tasks) != 1 {
+		t.Fatalf("tasks = %+v", fr.tasks)
+	}
+	fr.tasks[0].Dropped()
+	if got := st.Mark("home/backup"); !got.Equal(t0) {
+		t.Errorf("mark = %v, want %v", got, t0)
+	}
+}
