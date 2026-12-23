@@ -147,7 +147,10 @@ func (t *Tray) on(item *systray.MenuItem, fn func()) {
 			select {
 			case <-stop:
 				return
-			case <-item.ClickedCh:
+			case _, ok := <-item.ClickedCh:
+				if !ok { // the item was removed: not a click
+					return
+				}
 				fn()
 			}
 		}
