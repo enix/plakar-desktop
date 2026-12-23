@@ -34,6 +34,7 @@ type Manager struct {
 	mu     sync.Mutex
 	client *plakarcli.Client
 	procs  map[string]*proc
+	starts map[string]*sync.Mutex // per store: held while its UI is looked up or started
 }
 
 type proc struct {
@@ -45,7 +46,7 @@ type proc struct {
 
 // New creates a manager.
 func New(client *plakarcli.Client, log *slog.Logger) *Manager {
-	return &Manager{client: client, log: log, procs: map[string]*proc{}}
+	return &Manager{client: client, log: log, procs: map[string]*proc{}, starts: map[string]*sync.Mutex{}}
 }
 
 // SetClient replaces the plakar client used for new processes.
@@ -103,6 +104,17 @@ func (m *Manager) Running() []string {
 }
 
 func (m *Manager) ensure(store string) (string, error) {
+	// A second request made while the UI starts waits for it and reuses it.
+	m.mu.Lock()
+	start := m.starts[store]
+	if start == nil {
+		start = &sync.Mutex{}
+		m.starts[store] = start
+	}
+	m.mu.Unlock()
+	start.Lock()
+	defer start.Unlock()
+
 	m.mu.Lock()
 	if p, ok := m.procs[store]; ok {
 		select {
@@ -125,6 +137,8 @@ func (m *Manager) ensure(store string) (string, error) {
 	cmd := exec.Command(client.BinaryPath(), args...)
 	cmd.Stdin = nil
 	cmd.SysProcAttr = plakarcli.ProcAttr()
+	// Do not wait forever for a process left behind by plakar that holds its output.
+	cmd.WaitDelay = 5 * time.Second
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
 
@@ -175,6 +189,7 @@ func (m *Manager) ensure(store string) (string, error) {
 	}()
 	select {
 	case url := <-urlCh:
+		waitListening(port, p.done)
 		p.url = url
 		p.lastOpen = time.Now()
 		m.mu.Lock()
@@ -191,6 +206,26 @@ func (m *Manager) ensure(store string) (string, error) {
 	case <-time.After(StartTimeout):
 		_ = cmd.Process.Kill()
 		return "", errors.New("plakar ui did not start in time")
+	}
+}
+
+// listenTimeout bounds waitListening; a variable for the tests.
+var listenTimeout = 3 * time.Second
+
+// waitListening waits for the UI to accept connections: plakar prints its URL just before
+// it listens. It gives up after a short time, the URL is then opened anyway.
+func waitListening(port int, done <-chan struct{}) {
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	for deadline := time.Now().Add(listenTimeout); time.Now().Before(deadline); {
+		if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
+			conn.Close()
+			return
+		}
+		select {
+		case <-done:
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }
 

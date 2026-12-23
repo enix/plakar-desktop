@@ -71,8 +71,17 @@ func TestEnsureFailure(t *testing.T) {
 	}
 }
 
+// noListenWait is for fake UIs, which never listen.
+func noListenWait(t *testing.T) {
+	t.Helper()
+	old := listenTimeout
+	listenTimeout = 0
+	t.Cleanup(func() { listenTimeout = old })
+}
+
 func fakeUI(t *testing.T) *plakarcli.Client {
 	t.Helper()
+	noListenWait(t)
 	bin := filepath.Join(t.TempDir(), "plakar")
 	script := "#!/bin/sh\necho 'launching webUI at http://127.0.0.1:1?plakar_token=x'\nexec sleep 30\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
@@ -123,5 +132,29 @@ func TestEnsureRefreshesLastOpen(t *testing.T) {
 	m.StopIdle(time.Now(), 30*time.Minute)
 	if len(m.Running()) != 1 {
 		t.Fatal("reopened UI was stopped")
+	}
+}
+
+func TestConcurrentEnsureStartsOneProcess(t *testing.T) {
+	noListenWait(t)
+	dir := t.TempDir()
+	bin, starts := filepath.Join(dir, "plakar"), filepath.Join(dir, "starts")
+	script := "#!/bin/sh\necho x >> " + starts + "\nsleep 0.2\necho 'launching webUI at http://127.0.0.1:1?plakar_token=x'\nexec sleep 30\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := New(&plakarcli.Client{Binary: bin}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	defer m.StopAll()
+	errs := make(chan error, 3)
+	for range cap(errs) {
+		go func() { _, err := m.ensure("@a"); errs <- err }()
+	}
+	for range cap(errs) {
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+	}
+	if data, _ := os.ReadFile(starts); string(data) != "x\n" {
+		t.Errorf("started %d processes", len(data)/2)
 	}
 }
