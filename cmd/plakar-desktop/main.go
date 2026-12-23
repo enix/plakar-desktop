@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -72,6 +73,18 @@ func run(args []string) int {
 	}
 	if err := fs.Parse(args); err != nil {
 		return 64
+	}
+	// These paths outlive the current directory: autostart entry, log files in the history.
+	for _, p := range []*string{&g.configPath, &g.stateDir} {
+		if *p == "" {
+			continue
+		}
+		abs, err := filepath.Abs(*p)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "plakar-desktop:", err)
+			return 1
+		}
+		*p = abs
 	}
 	cmd, rest := "run", fs.Args()
 	if len(rest) > 0 {
