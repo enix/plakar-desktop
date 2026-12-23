@@ -256,9 +256,9 @@ Quit
 
 - `plakar-desktop run`: starts tray + scheduler (default command).
 - `plakar-desktop status`: prints job status (text / `-json`) — useful for debugging and scripts.
-- `plakar-desktop backup-now [job]`: asks the running instance to start a backup (Unix socket at `$XDG_RUNTIME_DIR/plakar-desktop.sock`); only one instance is allowed.
+- `plakar-desktop backup-now [job]`: asks the running instance to start a backup (Unix socket at `$XDG_RUNTIME_DIR/plakar-desktop.sock`); only one instance is allowed, which a lock on `plakar-desktop.sock.lock` ensures.
 - `plakar-desktop backup-now [job]` without a running instance runs the backup synchronously (one-shot mode) and records it in the history.
-- `plakar-desktop reload`: asks the running instance to reload its configuration.
+- `plakar-desktop reload`: asks the running instance to reload its configuration; fails with the error if the configuration is invalid.
 - `plakar-desktop configure`: opens the job configuration UI of the running instance (see [phase 1](phase1-job-ui.md)).
 - `plakar-desktop install-autostart`: writes `~/.config/autostart/plakar-desktop.desktop`, like the "Startup" preference of the UI.
 - `plakar-desktop run -open`: also opens the configuration UI; if an instance is already running, only opens its UI. This is what the applications menu entry of the packages runs.

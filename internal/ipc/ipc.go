@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/enix/plakar-desktop/internal/status"
@@ -33,7 +34,7 @@ type Handler interface {
 	Summary() status.Summary
 	BackupNow(job string)
 	HasJob(name string) bool
-	Reload()
+	ReloadConfig() error
 	// ConfigureURL returns a single-use address of the configuration UI.
 	ConfigureURL() (string, error)
 }
@@ -44,18 +45,33 @@ var ErrAlreadyRunning = errors.New("plakar-desktop is already running")
 // Server serves the control API.
 type Server struct {
 	path string
+	lock *os.File
 	srv  *http.Server
 	ln   net.Listener
 }
 
-// Listen binds the socket. A stale socket left by a crashed instance is replaced.
+// Listen binds the socket. A stale socket left by a crashed instance is replaced: a lock
+// held for the life of the process, not the socket, tells whether an instance is running.
 func Listen(path string, h Handler) (*Server, error) {
-	if Ping(path) == nil {
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrAlreadyRunning
+		}
+		return nil, fmt.Errorf("lock %s: %w", lock.Name(), err)
+	}
+	if Ping(path) == nil { // an older version, which does not lock
+		lock.Close()
 		return nil, ErrAlreadyRunning
 	}
 	_ = os.Remove(path)
 	ln, err := net.Listen("unix", path)
 	if err != nil {
+		lock.Close()
 		return nil, err
 	}
 	_ = os.Chmod(path, 0o600)
@@ -75,7 +91,10 @@ func Listen(path string, h Handler) (*Server, error) {
 		w.WriteHeader(http.StatusAccepted)
 	})
 	mux.HandleFunc("POST /reload", func(w http.ResponseWriter, r *http.Request) {
-		h.Reload()
+		if err := h.ReloadConfig(); err != nil {
+			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 	})
 	mux.HandleFunc("POST /configure", func(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +105,7 @@ func Listen(path string, h Handler) (*Server, error) {
 		}
 		_, _ = io.WriteString(w, u)
 	})
-	s := &Server{path: path, ln: ln, srv: &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}}
+	s := &Server{path: path, lock: lock, ln: ln, srv: &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}}
 	go func() { _ = s.srv.Serve(ln) }()
 	return s, nil
 }
@@ -97,6 +116,7 @@ func (s *Server) Close() {
 	defer cancel()
 	_ = s.srv.Shutdown(ctx)
 	_ = os.Remove(s.path)
+	s.lock.Close() // last; the file stays, removing it would defeat the lock
 }
 
 func client(path string) *http.Client {
