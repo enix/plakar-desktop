@@ -166,6 +166,10 @@ func (c *Client) Run(ctx context.Context, args []string, out io.Writer, onLine f
 	switch {
 	case waitErr == nil:
 		res.ExitCode = 0
+	case errors.Is(waitErr, exec.ErrWaitDelay) && ctx.Err() == nil:
+		// plakar succeeded, but a process it left behind (e.g. an agent started by
+		// passphrase_cmd) still held its output.
+		res.ExitCode = 0
 	case errors.As(waitErr, &exitErr):
 		res.ExitCode = exitErr.ExitCode()
 		if res.ExitCode == -1 { // killed by a signal
@@ -260,6 +264,11 @@ func (p *Parser) Line(line string) {
 			s := &Summary{SnapshotID: m[1], Command: m[2], Duration: m[4], In: strings.TrimSpace(m[5]), Out: strings.TrimSpace(m[6])}
 			if m[3] != "" {
 				s.Errors, _ = strconv.Atoi(m[3])
+			}
+			if s.Command == "check" && p.Summary != nil && p.Summary.Command == "backup" {
+				// backup -check: keep the volumes of the backup.
+				p.Summary.Errors += s.Errors
+				return
 			}
 			p.Summary = s
 		}

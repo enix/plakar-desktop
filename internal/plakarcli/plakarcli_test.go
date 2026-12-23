@@ -304,3 +304,23 @@ func TestPolicyNames(t *testing.T) {
 		t.Errorf("got %v %v", names, err)
 	}
 }
+
+func TestBackupSummaryKeptWithCheck(t *testing.T) {
+	p := &Parser{}
+	p.Line("9cd2e238: backup completed without errors in 74ms (in: 0 B, out: 2.6 MiB)")
+	p.Line("9cd2e238: check completed with 1 error in 6ms (in: 4.0 KiB, out: 0 B)")
+	if s := p.Summary; s == nil || s.Command != "backup" || s.Out != "2.6 MiB" || s.Errors != 1 {
+		t.Errorf("Summary = %+v", s)
+	}
+}
+
+func TestRunSucceedsWithProcessLeftBehind(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "plakar")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nsleep 3 &\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{Binary: bin, CancelGrace: 200 * time.Millisecond}
+	if res, err := c.Run(t.Context(), nil, nil, nil); err != nil || !res.OK() {
+		t.Errorf("res = %+v, %v", res, err)
+	}
+}
