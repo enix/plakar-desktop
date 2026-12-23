@@ -11,6 +11,7 @@ import (
 
 	"github.com/enix/plakar-desktop/internal/conditions"
 	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/notify"
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 )
@@ -126,6 +127,29 @@ func TestJobRunPage(t *testing.T) {
 	for job, want := range map[string]string{"home": "/runs/log?id=failed", "my job": "/runs?job=my+job", "other": "/runs/log?id=live"} {
 		if got := jobRunPage(job, sum, running); got != want {
 			t.Errorf("%s: got %s, want %s", job, got, want)
+		}
+	}
+}
+
+func TestRunNotifications(t *testing.T) {
+	a := newTestApp(t, "", "notifications: {on_success: true}\njobs: []\n")
+	for _, c := range []struct {
+		prev, now state.Status
+		want      string
+	}{
+		{"", state.StatusSuccess, "Backup succeeded"},
+		{state.StatusFailure, state.StatusSuccess, "Backup restored"},
+		{state.StatusFailure, state.StatusWarning, "Backup completed with errors"},
+		{state.StatusWarning, state.StatusWarning, ""}, // already told
+		{state.StatusSuccess, state.StatusFailure, "Backup failed"},
+	} {
+		var log strings.Builder
+		a.notifier = notify.New(AppName, slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo})))
+		log.Reset()
+		a.lastStatus["home"] = c.prev
+		a.RunFinished(state.Run{Job: "home", Kind: state.KindBackup, Status: c.now})
+		if got := log.String(); c.want == "" && got != "" || !strings.Contains(got, c.want) {
+			t.Errorf("%s then %s: got %q, want %q", c.prev, c.now, got, c.want)
 		}
 	}
 }

@@ -406,7 +406,7 @@ func (a *App) RunFinished(r state.Run) {
 				Actions:    viewLog,
 			})
 		}
-	case r.Kind == state.KindBackup && prev == state.StatusFailure:
+	case r.Kind == state.KindBackup && r.Status == state.StatusSuccess && prev == state.StatusFailure:
 		a.notifier.Send(notify.Notification{
 			Summary:    "Backup restored: " + name,
 			Body:       fmt.Sprintf("Backup to %s succeeded again (snapshot %s).", r.Store, r.SnapshotID),
@@ -423,7 +423,7 @@ func (a *App) RunFinished(r state.Run) {
 			ReplaceKey: "run/" + r.Job,
 			Actions:    viewLog,
 		})
-	case r.Kind == state.KindBackup && cfg.Notifications.OnSuccess:
+	case r.Kind == state.KindBackup && r.Status == state.StatusSuccess && cfg.Notifications.OnSuccess:
 		a.notifier.Send(notify.Notification{
 			Summary:    "Backup succeeded: " + name,
 			Body:       fmt.Sprintf("Snapshot %s on %s (written: %s).", r.SnapshotID, r.Store, r.BytesOut),
@@ -569,7 +569,7 @@ func (a *App) LaunchUI(target string) {
 	}()
 }
 
-// Reload re-reads the configuration; on error the current one is kept.
+// Reload implements tray.Controller: it re-reads the configuration; on error the current one is kept.
 func (a *App) Reload() {
 	if err := a.ReloadConfig(); err != nil {
 		a.notifyConfigError(err)
@@ -589,7 +589,8 @@ func (a *App) loadConfig() (*config.Config, error) {
 	return cfg, err
 }
 
-// ReloadConfig is Reload without a notification; it implements webui.Backend.
+// ReloadConfig is Reload without a notification; it implements webui.Backend and
+// ipc.Handler.
 func (a *App) ReloadConfig() error {
 	a.reloadMu.Lock()
 	defer a.reloadMu.Unlock()

@@ -241,7 +241,7 @@ Quit
 - Run failure: always (title = job, body = message from §6, "View log" action).
 - Transition to `stale`: once per period, with a reminder every 24 h.
 - Success: if `notifications.on_success` is set.
-- Recovery after a failure: "Backup restored" notification.
+- Recovery after a failure: "Backup restored" notification. A backup with path errors is not a recovery: it is notified as such, once.
 
 ## 10. `plakar ui` integration
 
