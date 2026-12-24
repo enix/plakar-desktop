@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -17,7 +18,9 @@ const (
 	objectPath = "/org/freedesktop/portal/desktop"
 	chooser    = "org.freedesktop.portal.FileChooser"
 	requestIfc = "org.freedesktop.portal.Request"
-	minVersion = 3 // FileChooser version that can choose folders
+	// callTimeout leaves time for the portal to start.
+	callTimeout = 10 * time.Second
+	minVersion  = 3 // FileChooser version that can choose folders
 )
 
 // ErrUnavailable is returned when the desktop has no usable folder chooser.
@@ -34,7 +37,9 @@ func ChooseFolders(ctx context.Context, title string) ([]string, error) {
 	desktop := conn.Object(busName, objectPath)
 
 	var version dbus.Variant
-	err = desktop.CallWithContext(ctx, "org.freedesktop.DBus.Properties.Get", 0, chooser, "version").Store(&version)
+	callCtx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	err = desktop.CallWithContext(callCtx, "org.freedesktop.DBus.Properties.Get", 0, chooser, "version").Store(&version)
 	if err != nil {
 		return nil, fmt.Errorf("%w (%v)", ErrUnavailable, err)
 	}
@@ -64,7 +69,9 @@ func ChooseFolders(ctx context.Context, title string) ([]string, error) {
 	for {
 		select {
 		case <-ctx.Done():
-			conn.Object(busName, path).Call(requestIfc+".Close", 0)
+			closeCtx, cancel := context.WithTimeout(context.Background(), callTimeout)
+			defer cancel()
+			conn.Object(busName, path).CallWithContext(closeCtx, requestIfc+".Close", 0)
 			return nil, ctx.Err()
 		case sig, ok := <-signals:
 			if !ok {

@@ -2,8 +2,10 @@
 package notify
 
 import (
+	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -13,6 +15,10 @@ const (
 	objectPath = "/org/freedesktop/Notifications"
 	iface      = "org.freedesktop.Notifications"
 )
+
+// callTimeout bounds calls to the desktop: notifications are sent by the goroutines that run
+// the backups, which a frozen service must not block. A variable for the tests.
+var callTimeout = 5 * time.Second
 
 // Urgency levels of the notification specification.
 const (
@@ -59,7 +65,9 @@ func New(appName string, log *slog.Logger) *Notifier {
 		return n
 	}
 	n.conn = conn
-	if err := conn.AddMatchSignal(dbus.WithMatchInterface(iface), dbus.WithMatchObjectPath(objectPath)); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	if err := conn.AddMatchSignalContext(ctx, dbus.WithMatchInterface(iface), dbus.WithMatchObjectPath(objectPath)); err != nil {
 		log.Warn("cannot subscribe to notification signals", "err", err)
 	}
 	ch := make(chan *dbus.Signal, 16)
@@ -113,7 +121,9 @@ func (n *Notifier) Send(nt Notification) {
 	}
 	hints := map[string]dbus.Variant{"urgency": dbus.MakeVariant(nt.Urgency)}
 	var id uint32
-	err := n.conn.Object(busName, objectPath).Call(iface+".Notify", 0,
+	ctx, cancel := context.WithTimeout(context.Background(), callTimeout)
+	defer cancel()
+	err := n.conn.Object(busName, objectPath).CallWithContext(ctx, iface+".Notify", 0,
 		n.appName, replaces, nt.Icon, nt.Summary, nt.Body, actions, hints, int32(-1)).Store(&id)
 	if err != nil {
 		n.log.Warn("cannot send notification", "err", err)
