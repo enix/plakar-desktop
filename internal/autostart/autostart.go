@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode"
 
 	"github.com/enix/plakar-desktop/internal/config"
 )
@@ -31,6 +32,9 @@ func Command(configPath string) (string, error) {
 	}
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return "", err
+	}
+	if strings.ContainsFunc(exe+configPath, unicode.IsControl) { // e.g. a line break would add keys
+		return "", errors.New("the path of the program or of its configuration contains a control character")
 	}
 	line := quoteExec(exe)
 	if def, _ := config.DefaultPath(); configPath != def {

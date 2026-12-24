@@ -40,3 +40,10 @@ func TestAutostart(t *testing.T) {
 	}
 	check(false)
 }
+
+func TestLineBreakRefused(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if _, err := Enable("/x\nHidden=true"); err == nil {
+		t.Error("a path with a line break was written")
+	}
+}
