@@ -156,3 +156,14 @@ func TestWriteExample(t *testing.T) {
 		t.Fatalf("second call: created=%v err=%v", created, err)
 	}
 }
+
+func TestSeveralDocumentsRefused(t *testing.T) {
+	if _, err := Parse([]byte("version: 1\n---\njobs: []\n")); err == nil || !strings.Contains(err.Error(), "single YAML document") {
+		t.Errorf("err = %v", err)
+	}
+	for _, ok := range []string{"", "---\nversion: 1\n", "version: 1\n...\n"} {
+		if _, err := Parse([]byte(ok)); err != nil {
+			t.Errorf("%q: %v", ok, err)
+		}
+	}
+}

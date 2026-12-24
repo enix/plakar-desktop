@@ -215,6 +215,10 @@ func Parse(data []byte) (*Config, error) {
 	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	// Do not ignore what follows silently.
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("parse config: the file must contain a single YAML document (remove what follows the \"---\" line)")
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
