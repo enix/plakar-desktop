@@ -109,7 +109,7 @@ func (r Result) Message() string {
 
 // Run executes plakar with the given arguments (as built by Args). Every output line
 // (stdout and stderr) is written to out if it is not nil, and passed to onLine if it is
-// not nil. Cancelling ctx sends SIGINT, then SIGKILL after CancelGrace.
+// not nil. Cancelling ctx sends SIGINT (see Interrupt), then SIGKILL after CancelGrace.
 func (c *Client) Run(ctx context.Context, args []string, out io.Writer, onLine func(string)) (Result, error) {
 	// Pdeathsig fires when the OS thread that started the child exits: keep this
 	// goroutine on its thread until the child is gone (see ProcAttr).
@@ -120,7 +120,7 @@ func (c *Client) Run(ctx context.Context, args []string, out io.Writer, onLine f
 	cmd := exec.CommandContext(ctx, c.binary(), args...)
 	cmd.Stdin = nil // /dev/null
 	cmd.SysProcAttr = ProcAttr()
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.Cancel = func() error { return Interrupt(cmd.Process) }
 	cmd.WaitDelay = c.grace()
 
 	pr, pw := io.Pipe()
@@ -201,6 +201,16 @@ func (c *Client) Run(ctx context.Context, args []string, out io.Writer, onLine f
 // goroutine, locked to its thread with runtime.LockOSThread for the child's lifetime.
 func ProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true, Pdeathsig: syscall.SIGTERM}
+}
+
+// Interrupt sends SIGINT to a process started with ProcAttr and to the processes it started
+// (integrations, passphrase_cmd…), as Ctrl-C does in a terminal.
+func Interrupt(p *os.Process) error {
+	// Not after the process was waited for: its ID could have been reused.
+	if err := p.Signal(syscall.Signal(0)); err != nil {
+		return err
+	}
+	return syscall.Kill(-p.Pid, syscall.SIGINT) // a session leader leads its process group
 }
 
 // Output runs a short command and returns its combined output.

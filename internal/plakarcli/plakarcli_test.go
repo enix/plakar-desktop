@@ -310,3 +310,19 @@ func TestRunSucceedsWithProcessLeftBehind(t *testing.T) {
 		t.Errorf("res = %+v, %v", res, err)
 	}
 }
+
+func TestCancelInterruptsChildren(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "plakar")
+	// The child keeps the output open: Run only returns quickly if it is interrupted too.
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho ready\nsleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{Binary: bin, CancelGrace: 8 * time.Second}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	begin := time.Now()
+	res, _ := c.Run(ctx, nil, nil, func(string) { time.AfterFunc(200*time.Millisecond, cancel) })
+	if d := time.Since(begin); d > 4*time.Second || res.OK() {
+		t.Errorf("returned after %v: %+v", d, res)
+	}
+}

@@ -158,7 +158,7 @@ Rules:
 - stdout/stderr are fully captured into one log file per run.
 - Without a TTY, plakar uses its text renderer (`-json` is only active on a terminal): the parser extracts the snapshot ID, duration, volumes and per-path errors (`KO ✘ path: err`). The **exit code is authoritative** for the status; parsing is informational only.
 - Only one run at a time per store (in-memory lock); a scheduled run that fires while a run on the same store is in progress is queued (no duplicates).
-- Cancellation: SIGINT to the process, then SIGKILL after a timeout.
+- Cancellation: SIGINT to plakar and the processes it started, as Ctrl-C does in a terminal, then SIGKILL to plakar after a timeout.
 
 Snapshots of a job are identified with plakar's `-job <job name>` attribute: `ls` and `prune` filter on it, so retention only applies to the job's own snapshots and backups made from the CLI with the same `-job` are recognized.
 

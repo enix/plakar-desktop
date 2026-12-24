@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -248,7 +247,7 @@ func (m *Manager) StopAll() {
 }
 
 func (m *Manager) stop(store string, p *proc) {
-	_ = p.cmd.Process.Signal(os.Interrupt)
+	_ = plakarcli.Interrupt(p.cmd.Process)
 	select {
 	case <-p.done:
 	case <-time.After(5 * time.Second):
