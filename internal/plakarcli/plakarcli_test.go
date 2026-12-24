@@ -291,20 +291,6 @@ func TestPdeathsig(t *testing.T) {
 	t.Fatalf("child %d survived its parent", pid)
 }
 
-func TestPolicyNames(t *testing.T) {
-	dir := t.TempDir()
-	if names, err := PolicyNames(dir); err != nil || len(names) != 0 {
-		t.Errorf("no file: %v %v", names, err)
-	}
-	doc := "version: v1.0.0\npolicies:\n    weekly:\n        periods: {week: {keep: 4}}\n    daily: {}\n"
-	if err := os.WriteFile(filepath.Join(dir, "policies.yml"), []byte(doc), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if names, err := PolicyNames(dir); err != nil || strings.Join(names, " ") != "daily weekly" {
-		t.Errorf("got %v %v", names, err)
-	}
-}
-
 func TestBackupSummaryKeptWithCheck(t *testing.T) {
 	p := &Parser{}
 	p.Line("9cd2e238: backup completed without errors in 74ms (in: 0 B, out: 2.6 MiB)")

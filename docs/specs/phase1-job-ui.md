@@ -71,7 +71,9 @@ The header of every page links to the jobs, the history and the preferences, and
 
 ### Jobs
 
-One row per job: label, store, state, last success, next run. Actions: back up now, edit, duplicate, enable / disable, delete. Datastores are listed below, read-only, with the jobs using them and an "Open in Plakar UI" button.
+One row per job: label, store, state, last success, next run. Actions: back up now, edit, duplicate, enable / disable, delete. Datastores are listed below, read-only, with the jobs using them and an "Open in Plakar UI" button. Retention policies come next, also read-only: what each one keeps, its filters and the jobs using it. A policy that a job uses but that plakar does not know is listed with a warning, since the retention of that job fails.
+
+plakar stores the `since` and `before` filters of a policy as fixed dates, even when they were given as a duration (`since='3 months'`): the page shows the stored date.
 
 The list shows the content of the file, combined with the status of the loaded jobs. When the file was changed by hand and not reloaded, or is invalid, the page says so and offers to reload it. The state is refreshed every 5 seconds.
 

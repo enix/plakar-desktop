@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/plakarcli"
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 	"github.com/enix/plakar-desktop/internal/tray"
@@ -41,8 +42,8 @@ type Backend interface {
 	LaunchUI(target string)
 	// Stores returns the stores a job can use ("@name") and the default one, if any.
 	Stores() (names []string, def string)
-	// Policies returns the names of the plakar retention policies.
-	Policies() ([]string, error)
+	// Policies returns the plakar retention policies, and the missing ones used by jobs.
+	Policies() ([]Policy, error)
 	// ChooseFolders shows the native folder chooser; no path means it was cancelled.
 	ChooseFolders(ctx context.Context) ([]string, error)
 	BackupNow(job string)
@@ -65,6 +66,13 @@ type Backend interface {
 	EditConfig(revision string, fn func(*config.Editor) error) error
 	// ReloadConfig applies the file as it is on disk.
 	ReloadConfig() error
+}
+
+// Policy is a retention policy and the jobs using it.
+type Policy struct {
+	plakarcli.Policy
+	Jobs    []string
+	Missing bool // used by a job but not defined in plakar
 }
 
 //go:embed templates/*.html
@@ -331,6 +339,8 @@ type listPage struct {
 	Hold       string
 	Jobs       []jobRow
 	Datastores []tray.Datastore
+	Policies   []Policy
+	PolicyErr  string
 }
 
 // notices are selected by the "ok" query parameter after a redirect.
@@ -360,6 +370,11 @@ func (s *Server) renderList(w http.ResponseWriter, r *http.Request, code int, fa
 	if failure != nil {
 		p.Error, p.Notice = failure.Error(), ""
 	}
+	policies, err := s.backend.Policies()
+	if err != nil {
+		p.PolicyErr = err.Error()
+	}
+	p.Policies = policies
 	sum := s.backend.Summary()
 	p.Paused, p.Hold = sum.Paused, sum.Hold
 	loaded, loadErr := s.backend.ConfigState()

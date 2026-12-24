@@ -745,12 +745,40 @@ func (a *App) Stores() ([]string, string) {
 }
 
 // Policies implements webui.Backend.
-func (a *App) Policies() ([]string, error) {
+func (a *App) Policies() ([]webui.Policy, error) {
 	dir, err := plakarcli.ConfigDir()
 	if err != nil {
 		return nil, err
 	}
-	return plakarcli.PolicyNames(dir)
+	policies, err := plakarcli.Policies(dir)
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	jobs := a.cfg.Jobs
+	a.mu.Unlock()
+	return usedPolicies(policies, jobs), nil
+}
+
+// usedPolicies adds the jobs using each policy, and the policies that jobs reference but
+// that do not exist.
+func usedPolicies(policies []plakarcli.Policy, jobs []config.Job) []webui.Policy {
+	var out []webui.Policy
+	for _, p := range policies {
+		out = append(out, webui.Policy{Policy: p})
+	}
+	for _, j := range jobs {
+		if j.Retention == nil {
+			continue
+		}
+		i := slices.IndexFunc(out, func(p webui.Policy) bool { return p.Name == j.Retention.Policy })
+		if i < 0 {
+			i = len(out)
+			out = append(out, webui.Policy{Policy: plakarcli.Policy{Name: j.Retention.Policy}, Missing: true})
+		}
+		out[i].Jobs = append(out[i].Jobs, j.DisplayName())
+	}
+	return out
 }
 
 // ChooseFolders implements webui.Backend.

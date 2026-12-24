@@ -80,5 +80,26 @@ plakar at @mystore create</pre>
 </div>
 {{end}}
 <p class="hint">Datastores are configured with <code>plakar store</code>.</p>
+
+<h1>Retention policies</h1>
+{{range .Policies}}
+<article class="card">
+<div class="what">
+<h2>{{.Name}}</h2>
+{{if .Missing}}<p class="field-warning">This policy does not exist in plakar: the retention of the jobs using it fails.</p>
+{{else if .Unknown}}<p>Its rules cannot be displayed, see <code>plakar policy show</code>.</p>
+{{else}}{{with .Keeps}}<p>Keeps: {{.}}</p>{{end}}{{with .Filters}}<p>Filters: {{.}}</p>{{end}}{{if not (or .Keeps .Filters)}}<p>No rule defined</p>{{end}}{{end}}
+<p>{{if .Jobs}}Used by {{range $i, $j := .Jobs}}{{if $i}}, {{end}}{{$j}}{{end}}{{else}}Not used by any job{{end}}</p>
+</div>
+</article>
+{{else}}
+{{if .PolicyErr}}<p class="banner error" role="alert">Cannot read the plakar policies: {{.PolicyErr}}</p>
+{{else}}<div class="empty">
+<p>No retention policy yet: old snapshots are never deleted automatically. Create one in a terminal with the plakar command, for example to keep one snapshot per day for a week and one per week for a month:</p>
+<pre>plakar policy add standard days=7 per-day=1 weeks=4 per-week=1</pre>
+<p>Then select it in the settings of a job.</p>
+</div>{{end}}
+{{end}}
+<p class="hint">Policies are configured with <code>plakar policy</code>, and applied to a job from its settings.</p>
 </div>
 {{template "foot"}}

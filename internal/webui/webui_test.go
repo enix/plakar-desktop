@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/enix/plakar-desktop/internal/config"
+	"github.com/enix/plakar-desktop/internal/plakarcli"
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 	"github.com/enix/plakar-desktop/internal/tray"
@@ -29,6 +30,8 @@ type fakeBackend struct {
 	runs         []state.Run
 	autostart    bool
 	autostartErr error
+	policies     []Policy
+	policyErr    error
 }
 
 func (f *fakeBackend) Summary() status.Summary {
@@ -44,7 +47,7 @@ func (f *fakeBackend) Datastores() []tray.Datastore {
 	return []tray.Datastore{{Target: "@nas", Label: "@nas"}}
 }
 func (f *fakeBackend) Stores() ([]string, string)  { return []string{"@nas", "@s3"}, "" }
-func (f *fakeBackend) Policies() ([]string, error) { return []string{"weekly"}, nil }
+func (f *fakeBackend) Policies() ([]Policy, error) { return f.policies, f.policyErr }
 func (f *fakeBackend) ChooseFolders(context.Context) ([]string, error) {
 	home, _ := os.UserHomeDir()
 	return []string{home + "/Music", "/srv"}, nil
@@ -101,7 +104,7 @@ type browser struct {
 
 func start(t *testing.T) (*Server, *fakeBackend, *browser) {
 	t.Helper()
-	f := &fakeBackend{path: filepath.Join(t.TempDir(), "config.yml")}
+	f := &fakeBackend{path: filepath.Join(t.TempDir(), "config.yml"), policies: []Policy{{Policy: plakarcli.Policy{Name: "weekly"}}}}
 	if err := os.WriteFile(f.path, []byte(jobs), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -302,5 +305,31 @@ func TestThemeSwitch(t *testing.T) {
 	}
 	if code, body := b.get("/static/theme.js"); code != 200 || !strings.Contains(body, "data") {
 		t.Errorf("theme.js: %d", code)
+	}
+}
+
+func TestPolicies(t *testing.T) {
+	_, f, b := start(t)
+	f.policies = []Policy{
+		{Policy: plakarcli.Policy{Name: "std", Keeps: "last 7 days", Filters: "tags <a>"}, Jobs: []string{"Home", "Work"}},
+		{Policy: plakarcli.Policy{Name: "gone"}, Missing: true, Jobs: []string{"Old"}},
+	}
+	_, body := b.get("/")
+	for _, want := range []string{"<h2>std</h2>", "Keeps: last 7 days", "Filters: tags &lt;a&gt;", "Used by Home, Work", "<h2>gone</h2>", "does not exist in plakar"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q:\n%s", want, body)
+		}
+	}
+	if _, body := b.get("/jobs/edit?job=home"); !strings.Contains(body, "Apply policy std") || strings.Contains(body, "Apply policy gone") {
+		t.Errorf("a missing policy must not be offered:\n%s", body)
+	}
+
+	f.policies = nil
+	if _, body := b.get("/"); !strings.Contains(body, "No retention policy yet") {
+		t.Errorf("no policy:\n%s", body)
+	}
+	f.policyErr = os.ErrPermission
+	if code, body := b.get("/"); code != 200 || !strings.Contains(body, "Cannot read the plakar policies") || strings.Contains(body, "No retention policy yet") {
+		t.Errorf("unreadable policies: %d\n%s", code, body)
 	}
 }

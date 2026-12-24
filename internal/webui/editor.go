@@ -95,7 +95,13 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, code int, 
 	if err != nil && p.Error == "" {
 		p.Error = "Cannot read the plakar policies: " + err.Error()
 	}
-	p.Policies = choices(p.Form.Policy, policies)
+	var names []string
+	for _, pol := range policies {
+		if !pol.Missing {
+			names = append(names, pol.Name)
+		}
+	}
+	p.Policies = choices(p.Form.Policy, names)
 	s.render(w, code, "editor.html", p)
 }
 

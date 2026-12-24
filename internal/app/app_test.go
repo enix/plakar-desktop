@@ -12,6 +12,7 @@ import (
 	"github.com/enix/plakar-desktop/internal/conditions"
 	"github.com/enix/plakar-desktop/internal/config"
 	"github.com/enix/plakar-desktop/internal/notify"
+	"github.com/enix/plakar-desktop/internal/plakarcli"
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 )
@@ -151,5 +152,16 @@ func TestRunNotifications(t *testing.T) {
 		if got := log.String(); c.want == "" && got != "" || !strings.Contains(got, c.want) {
 			t.Errorf("%s then %s: got %q, want %q", c.prev, c.now, got, c.want)
 		}
+	}
+}
+
+func TestUsedPolicies(t *testing.T) {
+	use := func(name, policy string) config.Job {
+		return config.Job{Name: name, Retention: &config.Retention{Policy: policy}}
+	}
+	got := usedPolicies([]plakarcli.Policy{{Name: "a"}, {Name: "b"}}, []config.Job{use("j1", "a"), use("j2", "gone"), use("j3", "a"), {Name: "j4"}})
+	if len(got) != 3 || strings.Join(got[0].Jobs, " ") != "j1 j3" || got[0].Missing || got[1].Jobs != nil ||
+		got[2].Name != "gone" || !got[2].Missing || strings.Join(got[2].Jobs, " ") != "j2" {
+		t.Errorf("got %+v", got)
 	}
 }
