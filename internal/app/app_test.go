@@ -13,6 +13,7 @@ import (
 	"github.com/enix/plakar-desktop/internal/config"
 	"github.com/enix/plakar-desktop/internal/notify"
 	"github.com/enix/plakar-desktop/internal/plakarcli"
+	"github.com/enix/plakar-desktop/internal/runner"
 	"github.com/enix/plakar-desktop/internal/state"
 	"github.com/enix/plakar-desktop/internal/status"
 )
@@ -163,5 +164,36 @@ func TestUsedPolicies(t *testing.T) {
 	if len(got) != 3 || strings.Join(got[0].Jobs, " ") != "j1 j3" || got[0].Missing || got[1].Jobs != nil ||
 		got[2].Name != "gone" || !got[2].Missing || strings.Join(got[2].Jobs, " ") != "j2" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestCurrentTask(t *testing.T) {
+	off := false
+	a := &App{cfg: &config.Config{Jobs: []config.Job{
+		{Name: "on", Store: "@new", Retention: &config.Retention{Policy: "new"}},
+		{Name: "off", Enabled: &off, Retention: &config.Retention{Policy: "p"}},
+		{Name: "plain"},
+	}}}
+	for _, c := range []struct {
+		job     string
+		kind    state.Kind
+		trigger state.Trigger
+		want    bool
+	}{
+		{"on", state.KindRetention, state.TriggerSchedule, true},
+		{"off", state.KindRetention, state.TriggerSchedule, false},
+		{"off", state.KindBackup, state.TriggerCatchUp, false},
+		{"off", state.KindBackup, state.TriggerManual, true},
+		{"plain", state.KindRetention, state.TriggerSchedule, false},
+		{"plain", state.KindBackup, state.TriggerSchedule, true},
+		{"deleted", state.KindBackup, state.TriggerManual, false},
+	} {
+		got, ok := a.currentTask(runner.Task{Job: config.Job{Name: c.job, Store: "@old"}, Kind: c.kind, Trigger: c.trigger})
+		if ok != c.want {
+			t.Errorf("%+v: got %v", c, ok)
+		}
+		if c.job == "on" && (got.Job.Store != "@new" || got.Job.Retention.Policy != "new") {
+			t.Errorf("old settings kept: %+v", got.Job)
+		}
 	}
 }

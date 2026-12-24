@@ -183,7 +183,11 @@ func (s *Scheduler) evaluate(j config.Job, kind state.Kind, sched cron.Schedule,
 	}
 	s.setMark(name, now)
 	// Still due at the next start if the application stops before the run has started.
-	dropped := func() { s.setMark(name, base) }
+	dropped := func() {
+		if s.state.Mark(name).Equal(now) { // else the schedule has changed
+			s.setMark(name, base)
+		}
+	}
 	if !s.runner.Enqueue(runner.Task{Job: j, Kind: kind, Trigger: trigger, Dropped: dropped}) {
 		s.log.Info("run already queued or in progress", "job", j.Name, "kind", kind)
 	}

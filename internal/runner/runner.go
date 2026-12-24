@@ -46,6 +46,10 @@ type Runner struct {
 	state  *state.Store
 	events Events
 	log    *slog.Logger
+	// Current, if set before the first task, is called when a queued task is about to start.
+	// It returns the task with the current settings of its job, or false if it must no
+	// longer run.
+	Current func(Task) (Task, bool)
 
 	mu      sync.Mutex
 	queues  map[string]*storeQueue
@@ -117,7 +121,18 @@ func (r *Runner) drain(store string, q *storeQueue) {
 		t := q.tasks[0] // never empty: see below
 		r.mu.Unlock()
 
-		r.execute(t)
+		// The configuration may have changed while the task was waiting.
+		valid := true
+		if r.Current != nil {
+			t, valid = r.Current(t)
+		}
+		moved := valid && t.Job.Store != store
+		switch {
+		case !valid:
+			r.log.Info("queued run skipped: the job was deleted or disabled", "job", t.Job.Name, "kind", t.Kind)
+		case !moved:
+			r.execute(t)
+		}
 
 		r.mu.Lock()
 		q.tasks = q.tasks[1:]
@@ -126,10 +141,15 @@ func (r *Runner) drain(store string, q *storeQueue) {
 		// empty queue that is still registered.
 		if len(q.tasks) == 0 {
 			delete(r.queues, store)
-			r.mu.Unlock()
+		}
+		empty := len(q.tasks) == 0
+		r.mu.Unlock()
+		if moved {
+			r.Enqueue(t) // in the queue of its new store
+		}
+		if empty {
 			return
 		}
-		r.mu.Unlock()
 	}
 }
 
@@ -238,7 +258,13 @@ func (r *Runner) execute(t Task) state.Run {
 		if logf != nil {
 			fmt.Fprintf(logf, "$ %s %s\n", client.BinaryPath(), strings.Join(args, " "))
 		}
+		prev := res
 		res, err = client.Run(ctx, args, out, nil)
+		// Do not lose the errors of prune when maintenance succeeds.
+		res.PathErrors += prev.PathErrors
+		if res.Summary == nil {
+			res.Summary = prev.Summary
+		}
 		if err != nil || !res.OK() {
 			break
 		}

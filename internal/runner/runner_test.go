@@ -220,3 +220,52 @@ func TestCloseDropsQueuedTasks(t *testing.T) {
 		t.Errorf("finished = %v, dropped = %q", ev.finished, dropped)
 	}
 }
+
+func TestQueuedTaskUsesCurrentSettings(t *testing.T) {
+	r, ev, _ := newRunner(t, "sleep 0.5\n")
+	var mu sync.Mutex
+	current := map[string]config.Job{}
+	r.Current = func(task Task) (Task, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		j, ok := current[task.Job.Name]
+		task.Job = j
+		return task, ok
+	}
+	job := func(name, store, policy string) config.Job {
+		return config.Job{Name: name, Store: store, Paths: []string{"/x"}, Retention: &config.Retention{Policy: policy}}
+	}
+	current["first"] = job("first", "@s", "p")
+	for _, name := range []string{"first", "deleted", "changed", "moved"} {
+		r.Enqueue(Task{Job: job(name, "@s", "old"), Kind: state.KindRetention})
+	}
+	mu.Lock()
+	current["changed"] = job("changed", "@s", "new")
+	current["moved"] = job("moved", "@other", "new")
+	mu.Unlock()
+	for range 3 {
+		wait(t, ev)
+	}
+	r.Close()
+	stores := map[string]string{}
+	for _, run := range ev.finished {
+		stores[run.Job] = run.Store
+		log, _ := os.ReadFile(run.LogFile)
+		if run.Job != "first" && !strings.Contains(string(log), "-policy new") {
+			t.Errorf("%s ran with old settings:\n%s", run.Job, log)
+		}
+	}
+	if want := map[string]string{"first": "@s", "changed": "@s", "moved": "@other"}; !reflect.DeepEqual(stores, want) {
+		t.Errorf("runs = %v, want %v", stores, want)
+	}
+}
+
+func TestPruneErrorsKeptAfterMaintenance(t *testing.T) {
+	r, _, _ := newRunner(t, `case "$*" in *prune*) echo "9cd2e238: prune completed with 2 errors in 6ms (in: 0 B, out: 0 B)";; esac
+`)
+	run := r.RunNow(Task{Job: config.Job{Name: "j", Store: "@s", Retention: &config.Retention{Policy: "p"}}, Kind: state.KindRetention})
+	if run.Status != state.StatusWarning {
+		log, _ := os.ReadFile(run.LogFile)
+		t.Errorf("status = %s\n%s", run.Status, log)
+	}
+}

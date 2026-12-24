@@ -105,6 +105,7 @@ func New(opts Options) (*App, error) {
 	a.cfg = cfg
 	client := clientFor(cfg)
 	a.runner = runner.New(client, st, a, opts.Log)
+	a.runner.Current = a.currentTask
 	a.sched = scheduler.New(st, a.runner, opts.Log)
 	a.sched.Hold = a.hold
 	a.ui = uimanager.New(client, opts.Log)
@@ -394,6 +395,10 @@ func (a *App) RunFinished(r state.Run) {
 	if r.Kind == state.KindRetention {
 		what = "Retention"
 	}
+	body := r.Message
+	if r.Kind == state.KindBackup {
+		body += " (some files could not be read)"
+	}
 	switch {
 	case r.Status == state.StatusFailure:
 		if cfg.Notifications.NotifyOnFailure() {
@@ -416,8 +421,8 @@ func (a *App) RunFinished(r state.Run) {
 		})
 	case r.Status == state.StatusWarning && prev != state.StatusWarning && cfg.Notifications.NotifyOnFailure():
 		a.notifier.Send(notify.Notification{
-			Summary:    "Backup completed with errors: " + name,
-			Body:       r.Message + " (some files could not be read)",
+			Summary:    what + " completed with errors: " + name,
+			Body:       body,
 			Icon:       "dialog-warning",
 			Urgency:    notify.UrgencyNormal,
 			ReplaceKey: "run/" + r.Job,
@@ -462,6 +467,20 @@ func (a *App) checkStale() {
 			Actions:    []notify.Action{{Key: "backup", Label: "Back up now", Invoke: func() { a.BackupNow(j.Name) }}},
 		})
 	}
+}
+
+// currentTask implements runner.Runner.Current: a task that was queued before a change of
+// the configuration, e.g. a prune, must not run with the old settings.
+func (a *App) currentTask(t runner.Task) (runner.Task, bool) {
+	a.mu.Lock()
+	cfg := a.cfg
+	a.mu.Unlock()
+	j, ok := cfg.Job(t.Job.Name)
+	if !ok || t.Trigger != state.TriggerManual && !j.IsEnabled() || t.Kind == state.KindRetention && j.Retention == nil {
+		return t, false
+	}
+	t.Job = *j
+	return t, true
 }
 
 // ---- actions ----

@@ -51,7 +51,7 @@ Implemented by `config.Read` and `config.Edit`:
 - The result is decoded again and compared with the intended change. If they differ (YAML anchors or merge keys shared between jobs, several documents), the edit is refused and the user is asked to edit the file by hand.
 - An error on one setting is reported with the key of that setting, so that the form can show it next to the field. A file with an invalid job can be opened, and saved once every job is valid.
 
-After a successful edit the application reloads its configuration, as "Reload configuration" does. A run in progress finishes with the settings it started with.
+After a successful edit the application reloads its configuration, as "Reload configuration" does. A run in progress finishes with the settings it started with. A queued run takes the current settings of its job when it starts; it is skipped if the job was deleted, if it no longer has a retention (retention runs), or if it was disabled (scheduled runs).
 
 ## 4. Web server
 
