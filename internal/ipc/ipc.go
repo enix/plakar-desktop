@@ -57,7 +57,15 @@ func Listen(path string, h Handler) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	for range 5 { // Running holds the lock for an instant
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
 		lock.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) {
 			return nil, ErrAlreadyRunning
@@ -129,6 +137,17 @@ func client(path string) *http.Client {
 			},
 		},
 	}
+}
+
+// Running reports whether an instance is running, even if it does not answer.
+func Running(path string) bool {
+	if lock, err := os.Open(path + ".lock"); err == nil {
+		defer lock.Close()
+		if errors.Is(syscall.Flock(int(lock.Fd()), syscall.LOCK_SH|syscall.LOCK_NB), syscall.EWOULDBLOCK) {
+			return true
+		}
+	}
+	return Ping(path) == nil // an older version, which does not lock
 }
 
 // Ping returns nil if an instance answers on the socket.

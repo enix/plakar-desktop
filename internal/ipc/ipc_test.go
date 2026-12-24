@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/enix/plakar-desktop/internal/status"
 )
@@ -61,5 +62,26 @@ func TestReloadReportsErrors(t *testing.T) {
 	h.reloadErr = nil
 	if err := RequestReload(path); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestRunning(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "s.sock")
+	if Running(path) {
+		t.Error("running before Listen")
+	}
+	h := &fakeHandler{busy: make(chan struct{})} // does not answer
+	s, err := Listen(path, h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	begin := time.Now()
+	if !Running(path) || time.Since(begin) > time.Second {
+		t.Errorf("a busy instance must be detected at once (%v)", time.Since(begin))
+	}
+	close(h.busy)
+	s.Close()
+	if Running(path) {
+		t.Error("running after Close")
 	}
 }

@@ -287,7 +287,7 @@ func cmdBackupNow(g globals, args []string, log *slog.Logger) error {
 	if len(args) > 0 {
 		job = args[0]
 	}
-	if ipc.Ping(g.socketPath) == nil {
+	if ipc.Running(g.socketPath) {
 		if err := ipc.RequestBackup(g.socketPath, job); err != nil {
 			return err
 		}
