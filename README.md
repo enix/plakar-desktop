@@ -19,8 +19,6 @@ plakar-desktop runs the `plakar` command you already have, with its regular conf
 - Linux with a system tray that supports StatusNotifierItem, such as COSMIC or KDE Plasma. GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension.
 - [plakar](https://www.plakar.io/docs/) 1.1.8 or later in `PATH`, with the integrations your datastores need.
 
-plakar-desktop has been validated on COSMIC. It has not been tested on GNOME yet.
-
 ## Installation
 
 Download a file from the [releases page](https://github.com/enix/plakar-desktop/releases), for x86-64 (`amd64`, `x86_64`) or ARM (`arm64`, `aarch64`):
