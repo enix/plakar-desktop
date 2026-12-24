@@ -17,6 +17,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -87,6 +88,7 @@ type Server struct {
 	log     *slog.Logger
 	tmpl    *template.Template
 	now     func() time.Time
+	peerUID func(net.Conn) (int, error)
 
 	mu       sync.Mutex
 	srv      *http.Server
@@ -115,6 +117,7 @@ func New(b Backend, log *slog.Logger) *Server {
 		log:      log,
 		tmpl:     template.Must(template.ParseFS(templateFS, "templates/*.html")),
 		now:      time.Now,
+		peerUID:  peerUID,
 		tokens:   map[string]login{},
 		sessions: map[string]*session{},
 		paths:    newPathChecker(),
@@ -132,6 +135,7 @@ func (s *Server) URL(page string) (string, error) {
 			return "", err
 		}
 		s.addr = ln.Addr().String()
+		ln = &ownerListener{Listener: ln, uid: os.Getuid(), peerUID: s.peerUID, log: s.log}
 		s.srv = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 		srv := s.srv
 		go func() {

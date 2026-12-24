@@ -61,7 +61,8 @@ After a successful edit the application reloads its configuration, as "Reload co
 - A strict `Content-Security-Policy` is set; no resource is loaded from the network.
 - Pages are rendered with `html/template`, with assets embedded in the binary and a small amount of plain JavaScript; no Node toolchain.
 - Store locations and options may contain credentials: only store names are sent to the browser.
-- Known limit: browsers send cookies to every port of a host, so another web server running on `127.0.0.1` and visited with the same browser could read the session cookie.
+- Only connections made by the user running the application are accepted: the owner of the other end is read from `/proc/net/tcp`, and the connection is closed if it is another user or cannot be found. The loopback interface is shared by all users, and what opens a session can leak to them: the token is visible in the arguments of `xdg-open`, and browsers send cookies to every port of a host, so another web server running on `127.0.0.1` and visited with the same browser can read the session cookie.
+- Known limit: a sandboxed program of the same user that has access to the network could still use a leaked cookie.
 
 Entry points: "Configure…" and "New job…" in the tray, and `plakar-desktop configure`, which asks the running instance for an address and opens it (`-print-url` prints it instead).
 
