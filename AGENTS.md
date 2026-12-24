@@ -4,12 +4,13 @@ Guidelines for AI coding agents and contributors working on this repository.
 
 ## Project
 
-plakar-desktop is a desktop application (tray icon, cron-like scheduler, notifications) that wraps the [plakar](https://plakar.io) backup CLI for workstations and laptops. The current target is a Linux prototype described in [`docs/specs/prototype.md`](docs/specs/prototype.md). The current iteration is phase 1, the job configuration UI, described in [`docs/specs/phase1-job-ui.md`](docs/specs/phase1-job-ui.md). Read both specs before making any design or implementation change.
+plakar-desktop is a desktop application (tray icon, cron-like scheduler, notifications) that wraps the [plakar](https://plakar.io) backup CLI for workstations and laptops. It targets Linux. The prototype and phase 1 (the job configuration UI) are complete; their specs remain the reference for the behavior of the application: [`docs/specs/prototype.md`](docs/specs/prototype.md) for the scheduler, runs, state, tray and command line, and [`docs/specs/phase1-job-ui.md`](docs/specs/phase1-job-ui.md) for the web UI. Read both before making any design or implementation change.
 
 ## Repository conventions
 
 - **Everything in the repository is written in English**: code, identifiers, comments, log and UI strings, documentation, specs, commit messages and PR descriptions.
 - **Markdown prose is not hard-wrapped**: one line per paragraph or list item. Tables and code blocks are formatted normally.
+- `README.md` is for users: installation and usage only. Rules for contributors belong here, design in the specs.
 - **Specifications live in `docs/specs/`**, one Markdown file per spec (e.g. `docs/specs/prototype.md`). Any significant design decision or behavior change must be reflected in the relevant spec, or in a new one.
 - Commit messages follow the Conventional Commits style (`docs: …`, `feat: …`, `fix: …`, `chore: …`). **They determine the next version and the release notes** (cocogitto, `cog.toml`): use `feat` and `fix` only for changes that users see, write their subject for users, and mark breaking changes with `!` or a `BREAKING CHANGE:` footer.
 
@@ -18,10 +19,10 @@ plakar-desktop is a desktop application (tray icon, cron-like scheduler, notific
 1. **Maximum compatibility with the plakar CLI.** Anything the app does must be doable and inspectable with the regular `plakar` command, and vice versa.
 2. **The user's default plakar configuration is the source of truth** (`$XDG_CONFIG_HOME/plakar` or `~/.config/plakar`: `stores.yml`, `sources.yml`, policies). Never use a private `-configdir` and never duplicate store configuration in the app.
 3. **Writes to plakar configuration go through the CLI** (`plakar store add|set|rm`, `plakar source …`, `plakar policy …`), never by editing plakar's YAML files directly. Reading them is fine.
-4. **Backends are generic.** Stores are referenced by name (`@name`); the app must not contain backend-specific logic (s3, sftp, …) and relies on plugins already installed by the user. Plugin installation is out of scope for the prototype.
-5. **Wrap the `plakar` binary, do not embed kloset** (for the prototype).
+4. **Backends are generic.** Stores are referenced by name (`@name`); the app must not contain backend-specific logic (s3, sftp, …) and relies on plugins already installed by the user. Plugin installation is out of scope.
+5. **Wrap the `plakar` binary, do not embed kloset.**
 6. **App-specific state is kept separate**: configuration in `~/.config/plakar-desktop/`, history and logs in `~/.local/state/plakar-desktop/`, runtime socket in `$XDG_RUNTIME_DIR`.
-7. **Browsing and restore use plakar's built-in UI** (`plakar at @store ui -no-spawn`) in the prototype; the app's own web UI (phase 1) only configures jobs and preferences, and shows runs and logs.
+7. **Browsing and restore use plakar's built-in UI** (`plakar at @store ui -no-spawn`); the app's own web UI only configures jobs and preferences, and shows runs, logs, datastores and retention policies.
 
 ## plakar facts worth knowing
 
@@ -52,7 +53,7 @@ Go module `github.com/enix/plakar-desktop`, single binary, single process (tray 
 | `internal/notify` | `org.freedesktop.Notifications` over D-Bus (logs only when unavailable) |
 | `internal/tray` | `fyne.io/systray` menu and generated PNG icons |
 | `internal/uimanager` | `plakar ui -no-spawn` processes and `xdg-open` |
-| `internal/webui` | job, preferences and run history UI: loopback HTTP server (login token, session, Host / Origin / CSRF checks), embedded templates and assets |
+| `internal/webui` | job, preferences and run history UI: loopback HTTP server (connections of the current user only, login token, session, Host / Origin / CSRF checks), embedded templates and assets |
 | `internal/autostart` | XDG autostart entry (start with the session) |
 | `internal/conditions` | on battery (sysfs) and metered connection (NetworkManager over D-Bus) |
 | `packaging` | release files: `build.sh` (static binaries, deb, rpm with nfpm), menu entry; `release.sh` (next version and release notes with cocogitto); used by `.github/workflows/release.yml`, which is started by hand |

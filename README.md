@@ -1,104 +1,107 @@
 # plakar-desktop
 
-A desktop application (tray icon, scheduling, notifications) for using [plakar](https://plakar.io) backups on a workstation or laptop, while staying fully compatible with the `plakar` CLI and its default configuration.
+Scheduled [plakar](https://plakar.io) backups for Linux workstations and laptops, with a tray icon, notifications and a configuration UI.
 
-## Status
+plakar-desktop runs the `plakar` command you already have, with its regular configuration: everything it does can also be done and inspected from the command line.
 
-Prototype for Linux with a job configuration UI (phase 1), validated on the COSMIC desktop; not tested on GNOME yet. See the [prototype](docs/specs/prototype.md) and [phase 1](docs/specs/phase1-job-ui.md) specs.
+## Features
 
-## How it works (prototype)
-
-- Backup stores are configured with the regular plakar CLI (`plakar store add …`, `plakar pkg add …`); plakar-desktop reuses them by name (`@store`).
-- Backup jobs and their cron-like schedules are defined in `~/.config/plakar-desktop/config.yml`.
-- plakar-desktop runs the installed `plakar` binary on schedule, keeps a run history and shows the status of the last backup in the system tray, with desktop notifications on failure or when backups are overdue.
-- Browsing and restoring snapshots is done through plakar's built-in web UI (`plakar ui`), opened from the tray's "Datastores" menu (one entry per store).
+- **Scheduled backups**: hourly, daily, weekly or with a cron expression. Runs missed while the computer was off or asleep are caught up.
+- **Made for laptops**: scheduled runs can wait while on battery or on a metered connection, and can be paused from the tray.
+- **Status at a glance**: the tray icon shows the state of the last backups, and notifications report failures and overdue backups.
+- **Configuration in the browser**: jobs, run history, logs and preferences, served on the local machine only.
+- **Retention**: plakar policies are applied to each job on their own schedule.
+- **Browse and restore**: any datastore can be opened in plakar's own web UI from the tray.
+- **Any plakar backend**: local disk, S3, SFTP… whatever your plakar installation supports.
 
 ## Requirements
 
-- Linux desktop with a StatusNotifierItem-compatible tray (KDE, or GNOME with the AppIndicator extension)
-- plakar ≥ v1.1.8 in `PATH`, with the required backend plugins installed
+- Linux with a system tray that supports StatusNotifierItem, such as COSMIC or KDE Plasma. GNOME needs the "AppIndicator and KStatusNotifierItem Support" extension.
+- [plakar](https://www.plakar.io/docs/) 1.1.8 or later in `PATH`, with the integrations your datastores need.
 
-## Install
+plakar-desktop has been validated on COSMIC. It has not been tested on GNOME yet.
+
+## Installation
 
 Download a file from the [releases page](https://github.com/enix/plakar-desktop/releases), for x86-64 (`amd64`, `x86_64`) or ARM (`arm64`, `aarch64`):
 
 - **Debian, Ubuntu, Pop!_OS**: `sudo apt install ./plakar-desktop_<version>_amd64.deb`
-- **Fedora, openSUSE**: `sudo dnf install ./plakar-desktop-<version>.x86_64.rpm` (or `zypper install`)
-- **Other distributions**: `plakar-desktop-linux-amd64` is a static binary; `install -D plakar-desktop-linux-amd64 ~/.local/bin/plakar-desktop`
+- **Fedora**: `sudo dnf install ./plakar-desktop-<version>.x86_64.rpm`
+- **openSUSE**: `sudo zypper install ./plakar-desktop-<version>.x86_64.rpm`
+- **Other distributions**: `install -D plakar-desktop-linux-amd64 ~/.local/bin/plakar-desktop`
 
-The packages add plakar-desktop to the applications menu. They are not signed: check the files with `sha256sum --ignore-missing -c SHA256SUMS`. To start it with the session, use the preferences.
+The packages are not signed. To check the downloaded files, get `SHA256SUMS` from the same release and run `sha256sum --ignore-missing -c SHA256SUMS`.
 
-## Build
+## Getting started
 
-Requires Go (see `go.mod` for the version).
-
-```sh
-make build        # produces bin/plakar-desktop
-make test         # unit tests + integration tests against the real plakar binary, if installed
-make lint
-make dist VERSION=v0.1.0   # static binaries, deb and rpm in dist/
-```
-
-## Usage
-
-1. Configure a store with the plakar CLI, including a way to get its passphrase without a prompt (`passphrase_cmd`, `passphrase`, or `PLAKAR_PASSPHRASE` in the session environment):
+1. Create a datastore with plakar, including a way to get its passphrase without a prompt:
 
    ```sh
    plakar store add mystore location=fs:///mnt/backup passphrase_cmd="secret-tool lookup plakar mystore"
    plakar at @mystore create
    ```
 
-2. Start the application and choose "New job…" in the tray menu, or edit `~/.config/plakar-desktop/config.yml` by hand (an example is created on first start):
+2. Start plakar-desktop from the applications menu, or with `plakar-desktop run -open`. The configuration UI opens in the browser.
 
-   ```yaml
-   version: 1
-   notifications:
-     stale_after: 72h
-   jobs:
-     - name: home
-       store: "@mystore"
-       paths: [~/Documents]
-       ignore: [node_modules/, .cache/]
-       schedule: "0 * * * *"
-       retention:
-         policy: weekly          # created with: plakar policy add weekly; plakar policy set weekly ...
-         schedule: "30 12 * * 0"
-   ```
+3. Choose "New job", then select the folders to back up, the datastore and the schedule. "Back up now" runs the job without waiting for its schedule.
 
-3. Run it and use the tray menu ("Reload configuration" after editing the file):
+4. To start plakar-desktop with your session, enable it in the preferences.
 
-   ```sh
-   bin/plakar-desktop run              # tray + scheduler
-   bin/plakar-desktop install-autostart   # start with the session (also in the preferences)
-   bin/plakar-desktop configure        # jobs, history, logs and preferences in the browser (also "Configure…" in the tray)
-   bin/plakar-desktop status           # from another terminal
-   bin/plakar-desktop backup-now home
-   ```
+To delete old snapshots automatically, create a policy with plakar and select it in the settings of the job:
 
-On GNOME, the tray icon requires the "AppIndicator and KStatusNotifierItem Support" extension. `run -no-tray` runs the scheduler and notifications without an icon.
+```sh
+plakar policy add standard days=7 per-day=1 weeks=4 per-week=1
+```
 
-## Release
+## Command line
 
-In GitHub, open Actions → Release → "Run workflow" on `main`. [cocogitto](https://docs.cocogitto.io) computes the version and the release notes from the commit messages since the last version:
+| Command | Action |
+|---|---|
+| `plakar-desktop run` | start the application (default command); `-open` also opens the configuration UI, `-no-tray` runs without a tray icon |
+| `plakar-desktop configure` | open the configuration UI of the running application |
+| `plakar-desktop status` | show the state of the jobs; `-json` for scripts |
+| `plakar-desktop backup-now [job]` | back up one job, or all enabled jobs |
+| `plakar-desktop reload` | apply changes made by hand to the configuration file |
+| `plakar-desktop install-autostart` | start with the session |
+| `plakar-desktop version` | show the version |
 
-| Commits | Next version after `v0.2.3` | after `v1.2.3` |
-|---|---|---|
-| `fix: …` | `v0.2.4` | `v1.2.4` |
-| `feat: …` | `v0.3.0` | `v1.3.0` |
-| breaking change (`feat!: …` or a `BREAKING CHANGE:` footer) | `v0.3.0` | `v2.0.0` |
-| only other types (`docs`, `chore`, …) | nothing to release | nothing to release |
+## Configuration file
 
-Options: a pre-release (`v0.3.0-rc.1`, then `-rc.2`, …), a draft to review before publishing, or a version chosen by hand, which is the only way to reach `1.0.0`. The workflow runs the tests, builds the files and installs the packages on Debian and Fedora before it creates the tag and the release.
+The configuration UI edits `~/.config/plakar-desktop/config.yml`, which can also be changed by hand. Comments are kept. An example is created on first start.
 
-With `cog` installed, `packaging/release.sh next` shows the next version, and `packaging/release.sh notes <version>` its notes.
+```yaml
+version: 1
+notifications:
+  stale_after: 72h            # warn when no backup succeeded for this long
+jobs:
+  - name: home                # identifies the snapshots: do not change it afterwards
+    label: Home folder
+    store: "@mystore"
+    paths: [~/Documents, ~/Pictures]
+    ignore: [node_modules/, .cache/]
+    schedule: "0 12 * * *"    # every day at 12:00
+    retention:
+      policy: standard        # a plakar policy
+      schedule: "30 12 * * 0" # every Sunday at 12:30
+```
 
-## Documentation
+The history and the logs are in `~/.local/state/plakar-desktop/`.
 
-- Specifications live in [`docs/specs/`](docs/specs/):
-  - [Prototype](docs/specs/prototype.md)
-  - [Phase 1: job configuration UI](docs/specs/phase1-job-ui.md)
-- Contributor and AI agent guidelines: [`AGENTS.md`](AGENTS.md)
+## Building from source
+
+Go is required, see [`go.mod`](go.mod) for the version.
+
+```sh
+git clone https://github.com/enix/plakar-desktop.git
+cd plakar-desktop
+make build    # bin/plakar-desktop
+make test
+```
+
+## Contributing
+
+Bug reports and pull requests are welcome on [GitHub](https://github.com/enix/plakar-desktop/issues). Read [`AGENTS.md`](AGENTS.md) for the conventions of the project, and [`docs/specs/`](docs/specs/) for its design.
 
 ## License
 
-ISC — see [LICENSE](LICENSE), same license as plakar.
+ISC, see [LICENSE](LICENSE). plakar and its logo belong to [PlakarKorp](https://github.com/PlakarKorp/plakar).
